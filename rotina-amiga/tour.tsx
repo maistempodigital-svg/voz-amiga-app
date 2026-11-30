@@ -1,3 +1,4 @@
+import { COPIA } from './copia';
 // TOUR DO APLICATIVO — tela guiada: destaca CADA botão, fala a explicação em voz alta e mostra uma
 // mini demonstração animada do que acontece. Em português, inglês e espanhol.
 //
@@ -210,7 +211,7 @@ export function TourProvider({ children, irPara, abrirModulo, fecharModulo, jaVi
                   <Text style={{ fontSize: 16.5, fontWeight: '900', color: C.ink, marginTop: 3 }}>{tx.t}</Text>
                   <Text style={{ fontSize: 14, color: C.slate2, marginTop: 4, lineHeight: 19 }}>{tx.d}</Text>
                   {tx.dica ? <Text style={{ fontSize: 12.5, fontWeight: '900', color: '#92400E', marginTop: 6 }}>✋ {tx.dica}</Text> : null}
-                  {!curso && ultimo && abrirCurso ? (
+                  {!curso && ultimo && abrirCurso && !COPIA ? (
                     <Pressable onPress={() => { terminar(true); setTimeout(abrirCurso, 300); }} accessibilityRole="button" accessibilityLabel="Abrir o curso para os pais" style={{ marginTop: 8, backgroundColor: '#FFF7ED', borderWidth: 1.5, borderColor: '#FDBA74', borderRadius: 12, padding: 8 }}>
                       <Text style={{ fontSize: 13, fontWeight: '900', color: '#9A3412' }}>{U.curso}</Text>
                     </Pressable>

@@ -1,0 +1,61 @@
+# CÓPIA PRESENTE do Voz Amiga: sem conta, sem Firebase, tudo liberado, sem planos/anúncios/curso.
+# Pacote e chave DIFERENTES do app da loja (com.vozamiga.presente): instala ao lado, não substitui nada.
+# Funciona a partir do Android 5.0 e o código web é convertido para WebViews antigas.
+name: APK copia presente
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Montar a parte web (modo cópia)
+        working-directory: app-de-teste
+        env: { EXPO_PUBLIC_COPIA: '1' }
+        run: |
+          npm ci --no-audit --no-fund
+          rm -rf src && mkdir -p src && cp -r ../rotina-amiga src/rotina-amiga
+          npx expo export -p web --output-dir dist
+      - name: Converter o código para celulares antigos
+        working-directory: app-de-teste
+        run: |
+          npm i --no-save --no-audit --no-fund esbuild@0.24.0
+          for f in dist/_expo/static/js/web/*.js; do
+            if npx esbuild "$f" --target=chrome58 --outfile="$f.novo" --log-level=error; then mv "$f.novo" "$f"; echo "convertido: $f"; else echo "AVISO: não deu para converter $f, fica o original"; rm -f "$f.novo"; fi
+          done
+      - name: Colocar a parte web dentro do APK
+        run: |
+          rm -rf apk-teste/app/src/main/assets && mkdir -p apk-teste/app/src/main/assets
+          cp -r app-de-teste/dist/. apk-teste/app/src/main/assets/
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.11.1' }
+      - name: Criar uma chave nova só para a cópia (não é a chave da loja)
+        run: |
+          P=$(openssl rand -hex 16)
+          keytool -genkeypair -v -keystore /tmp/copia.jks -alias copia -keyalg RSA -keysize 2048 -validity 36500 -storepass "$P" -keypass "$P" -dname "CN=Voz Amiga Copia, O=Presente, C=BR" >/dev/null 2>&1
+          echo "KS_PASS=$P" >> $GITHUB_ENV; echo "KEY_PASS=$P" >> $GITHUB_ENV
+          echo "::add-mask::$P"
+      - name: Montar o APK
+        working-directory: apk-teste
+        env:
+          APP_ID: com.vozamiga.presente
+          NOME_APP: Voz Amiga Cópia
+          MIN_SDK: '21'
+          VERSAO_CODIGO: '1'
+          VERSAO_NOME: 2.0.7-copia
+          KS_FILE: /tmp/copia.jks
+          KEY_ALIAS: copia
+        run: gradle assembleRelease --stacktrace
+      - name: Deixar o APK num ramo separado
+        run: |
+          A=$(ls apk-teste/app/build/outputs/apk/release/*.apk | head -1)
+          rm -f /tmp/copia.jks
+          mkdir -p /tmp/saida && cp "$A" "/tmp/saida/VozAmiga-Copia-presente.apk"
+          cd /tmp/saida && git init -q -b copia-saida && git add . && git -c user.name=bot -c user.email=bot@local commit -q -m "APK copia ${{ github.run_number }}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" copia-saida

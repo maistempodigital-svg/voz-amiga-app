@@ -1,3 +1,4 @@
+import { COPIA } from '../src/rotina-amiga/copia';
 // v14.8 — avisos do teste premium e bloco de planos com a trava do sábado (no app real: planos do Google Play).
 import React, { useEffect, useState } from 'react';
 import { Modal, Pressable, Text, View } from 'react-native';
@@ -36,10 +37,10 @@ export function usePremiumDemo() {
   const simulado = !temCompraNativa() && (P.get('plano') === 'completo' || s.defs.assinanteTeste === true);
   const travado = conta.plano?.bloqueado === true || conta.plano?.soGratis === true; // escolhido pelo dono no painel
   const testeDono = conta.plano?.testeDono ? testeComSabado(estadoTeste(conta.plano.testeDono, Date.now(), dias), Date.now(), fusoCli, janelaSab) : undefined;
-  const pago = !travado && (conta.plano?.hasAccess === true || simulado || testeDono?.fase === 'ativo');
+  const pago = COPIA || (!travado && (conta.plano?.hasAccess === true || simulado || testeDono?.fase === 'ativo'));
   return {
-    teste, pago, premium: !travado && temPremium(pago, teste), dias, simulado: !temCompraNativa(),
-    podeTestar: !pago && !travado && podeOferecerTeste({ inicio }, dias),
+    teste, pago, premium: COPIA || (!travado && temPremium(pago, teste)), dias, simulado: !temCompraNativa(),
+    podeTestar: !COPIA && !pago && !travado && podeOferecerTeste({ inicio }, dias),
     iniciar: async () => {
       // SEGURANÇA: no app da loja o teste SÓ começa pelo servidor (uma vez por conta, e-mail confirmado).
       // Se o servidor falhar, nada é liberado no celular; a pessoa tenta de novo.

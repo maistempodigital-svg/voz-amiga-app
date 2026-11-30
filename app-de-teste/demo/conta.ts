@@ -1,3 +1,4 @@
+import { COPIA } from '../src/rotina-amiga/copia';
 // CONTA, PLANO E PAGAMENTO — ligado ao MESMO Firebase do Voz Amiga 1.0.24 (voz-amiga-651a5).
 // • Login: e-mail/senha e Google (o Google vem da casca Android: entrarGoogle → idToken).
 // • Acesso pago: Firestore users/{uid}.hasAccess — quem calcula é o servidor do app atual
@@ -142,6 +143,7 @@ export function acompanharConta(mudou: (u: User | null, plano: PlanoServidor | u
 
 /** Lê limites e planos (só com conta: as regras pedem login). */
 export function acompanharRemoto(mudou: (d: DadosRemotos) => void): () => void {
+  if (COPIA) return () => undefined;
   const db = getDatabase(app());
   const atual: DadosRemotos = {};
   const paradas = [

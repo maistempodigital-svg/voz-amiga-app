@@ -1,3 +1,4 @@
+import { COPIA } from './src/rotina-amiga/copia';
 // APP DE TESTE / DEMONSTRAÇÃO
 // Simula a tela inicial e os "Ajustes e Opções" do Voz Amiga só para mostrar onde o módulo encaixa.
 // No projeto real, o desenvolvedor usa as telas ORIGINAIS do Voz e só adiciona os componentes do módulo.
@@ -196,7 +197,7 @@ function ComRotina() {
   }, [teste.fase, teste.fase === 'ativo' ? teste.diasRestantes : 0]); // eslint-disable-line react-hooks/exhaustive-deps
   const ofertaTeste = { podeOferecer: pm.podeTestar, dias: pm.dias, iniciar: pm.iniciar };
   // depois do login: telas de boas-vindas (como funciona + recomendações + convite do plano). Só uma vez.
-  const semFb = !!TELA || params.has('semFirebase');
+  const semFb = COPIA || !!TELA || params.has('semFirebase');
   const verBoasVindas = TELA === 'boasVindas' ? !s.defs.boasVindasVista : !semFb && vozPronto && !!conta.usuario && !conta.precisaIdioma && !s.defs.boasVindasVista; // ?tela=boasVindas só nos testes
   const primeiraAbertura = !semFb && (conta.precisaIdioma || conta.precisaEntrar || !conta.pronto || !vozPronto || verBoasVindas);
   return (

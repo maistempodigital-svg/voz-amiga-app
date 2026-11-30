@@ -1,3 +1,4 @@
+import { COPIA } from '../../src/rotina-amiga/copia';
 // SIMULAÇÃO das telas de Ajustes do Voz Amiga (para o APK de teste).
 import React, { useState } from 'react';
 import { BlocoPlanos, EscolherFixas, PlanoVenda, usePremiumDemo } from '../premium';
@@ -103,18 +104,18 @@ export function AjustesVoz({ ir, casa }: Nav) {
           <Quadro tour="aj_gerir" titulo="GERIR ABAS" icone="folder" cor="#EAB308" claro="#FEFCE8" fundoIcone="#FEF3C7" onPress={() => ir({ n: 'abas' })} />
           <Quadro tour="aj_editarAbas" titulo={s.editarAbas ? 'SAIR DE EDITAR ABAS' : 'EDITAR ABAS'} ativo={s.editarAbas} icone="layers" cor="#7E22CE" claro="#FAF5FF" fundoIcone="#F3E8FF" onPress={() => { mudar((x) => ({ ...x, editarAbas: !x.editarAbas })); if (!s.editarAbas) { casa(); toast('Toque numa aba lá em cima para editar.'); } }} />
           <Quadro tour="aj_pacotes" titulo="BAIXAR PACOTES" icone="package" cor="#F59E0B" claro="#FFF7ED" fundoIcone="#FFEDD5" onPress={() => ir({ n: 'pacotes' })} />
-          <Quadro tour="aj_assinatura" titulo="MINHA ASSINATURA" icone="credit-card" cor="#22C55E" claro="#F0FDF4" fundoIcone="#DCFCE7" onPress={() => ir({ n: 'assinatura' })} />
-          <Quadro tour="aj_sugestoes" titulo="SUGESTÕES" icone="gift" cor="#DB2777" claro="#FDF2F8" fundoIcone="#FCE7F3" novo={anunciosNovos} onPress={() => ir({ n: 'sugestoes' })} />
+          {COPIA ? null : <Quadro tour="aj_assinatura" titulo="MINHA ASSINATURA" icone="credit-card" cor="#22C55E" claro="#F0FDF4" fundoIcone="#DCFCE7" onPress={() => ir({ n: 'assinatura' })} />}
+          {COPIA ? null : <Quadro tour="aj_sugestoes" titulo="SUGESTÕES" icone="gift" cor="#DB2777" claro="#FDF2F8" fundoIcone="#FCE7F3" novo={anunciosNovos} onPress={() => ir({ n: 'sugestoes' })} />}
           <Quadro tour="aj_sobre" titulo="SOBRE A CAA" icone="info" cor="#22D3EE" claro="#ECFEFF" fundoIcone="#CFFAFE" onPress={() => ir({ n: 'sobre' })} />
           {/* NOVO (Rotina Amiga) — mesmo formato dos outros quadros */}
           {novos.filter((it) => it.id !== 'conquistasPremios').map((it) => <Quadro key={it.id} tour={({ ajustesRotina: 'aj_rotina', relatorio: 'aj_relatorio', ajuda: 'aj_ajuda', cursoPais: 'aj_curso' } as Record<string, string>)[it.id] || it.id} titulo={it.rotulo} f={it.icone.f} icone={it.icone.n} cor={it.cor} claro={it.fundo} fundoIcone={it.fundoIcone} onPress={it.aoTocar} />)}
         </View>
-        <Text style={{ fontSize: 11.5, color: '#475569', textAlign: 'center', marginBottom: 8 }}>💡 Olhe os Ajustes de vez em quando: sempre chegam novidades, dicas e sugestões.</Text>
+        {COPIA ? null : <Text style={{ fontSize: 11.5, color: '#475569', textAlign: 'center', marginBottom: 8 }}>💡 Olhe os Ajustes de vez em quando: sempre chegam novidades, dicas e sugestões.</Text>}
         <AlvoTour id="aj_definicoes"><Linha titulo="DEFINIÇÕES" icone="sliders" cor="#0F172A" claro="#FFFFFF" borda="#CBD5E1" onPress={() => ir({ n: 'definicoes' })} /></AlvoTour>
         <Linha titulo="SUPORTE (SEG-SEX 08H-16H)" icone="mail" cor="#059669" claro="#ECFDF5" borda="#34D399" onPress={() => abrirLink('mailto:grupoamigapp@gmail.com')} />
-        <Linha titulo="CONHEÇA NOSSO INSTAGRAM!" icone="instagram" cor="#4F46E5" claro="#EEF2FF" borda="#818CF8" onPress={() => abrirLink('https://www.instagram.com/appvoz_amiga/')} />
+        {COPIA ? null : <Linha titulo="CONHEÇA NOSSO INSTAGRAM!" icone="instagram" cor="#4F46E5" claro="#EEF2FF" borda="#818CF8" onPress={() => abrirLink('https://www.instagram.com/appvoz_amiga/')} />}
         <Linha titulo="APAGAR DADOS DESTE CELULAR" sub="pranchas, rotina e ajustes" icone="trash-2" cor="#B45309" claro="#FFFBEB" borda="#FCD34D" onPress={() => setApagar(1)} />
-        <Linha titulo="SAIR DA CONTA" sub={conta.usuario?.email || undefined} icone="log-out" cor="#DC2626" claro="#FFF5F5" borda="#FECACA" vermelho onPress={() => setSair(true)} />
+        {COPIA ? null : <Linha titulo="SAIR DA CONTA" sub={conta.usuario?.email || undefined} icone="log-out" cor="#DC2626" claro="#FFF5F5" borda="#FECACA" vermelho onPress={() => setSair(true)} />}
       </RolagemTour>
       <Modal visible={apagar > 0} transparent animationType="fade" onRequestClose={() => setApagar(0)}>
         <View style={{ flex: 1, backgroundColor: 'rgba(15,23,42,0.5)', justifyContent: 'center', padding: 24 }}>
@@ -660,7 +661,7 @@ export function Sobre({ voltar, casa, ir }: Nav) {
         <Bloco t="Importante" c="#BE123C" b="#FFE4E6"><Text style={{ color: '#334155' }}>O Voz Amiga é uma ferramenta de apoio e não substitui avaliação, diagnóstico ou acompanhamento médico, fonoaudiológico ou terapêutico.</Text></Bloco>
         <Bloco t="Dicas para famílias" c="#15803D" b="#DCFCE7">{DICAS.map((d) => <Text key={d} style={{ color: '#334155', marginTop: 2 }}>• {d}</Text>)}</Bloco>
         <Bloco t="Conceitos importantes" c="#1D4ED8" b="#DBEAFE">{CONCEITOS.map((d) => <Text key={d} style={{ color: '#334155', marginTop: 2 }}>• {d}</Text>)}</Bloco>
-        <BotaoCor titulo="Curso informativo sobre CAA" icone="play-circle" cor="#0891B2" onPress={() => ir({ n: 'curso' })} />
+        {COPIA ? null : <BotaoCor titulo="Curso informativo sobre CAA" icone="play-circle" cor="#0891B2" onPress={() => ir({ n: 'curso' })} />}
         <Bloco t="Créditos" c="#475569" b="#F1F5F9"><CreditoArasaac idioma={useRotina().idioma} /></Bloco>
       </ScrollView>
     </Fundo>

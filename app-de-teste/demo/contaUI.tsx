@@ -1,3 +1,4 @@
+import { COPIA } from '../src/rotina-amiga/copia';
 // Conta (mesmo login do app 1.0.24), plano do servidor e limites do Firebase, para o app inteiro.
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
@@ -12,7 +13,7 @@ import { pranchasProntas } from './migracaoV24';
 
 const BUSCA = typeof window !== 'undefined' && window.location ? window.location.search : '';
 /** Nos testes automáticos (?tela=…) o app não conecta no Firebase. */
-const SEM_FIREBASE = /[?&](tela|semFirebase)=/.test(BUSCA);
+const SEM_FIREBASE = COPIA || /[?&](tela|semFirebase)=/.test(BUSCA);
 
 interface Ctx { usuario: User | null; plano?: PlanoServidor; remoto: DadosRemotos; pronto: boolean; abrirEntrar: (motivo?: string) => void; precisaEntrar: boolean; precisaIdioma: boolean }
 const ContaCtx = createContext<Ctx>({ usuario: null, remoto: {}, pronto: true, abrirEntrar: () => undefined, precisaEntrar: false, precisaIdioma: false });

@@ -1,3 +1,4 @@
+import { COPIA } from '../../src/rotina-amiga/copia';
 // SIMULAÇÃO da tela inicial do Voz Amiga, com o módulo Rotina encaixado.
 // v8: TUDO no menu de cima (linha 1: funções; linha 2: abas + Como estou?). Embaixo só a próxima etapa da rotina (ou o anúncio).
 import React, { useState } from 'react';
@@ -359,8 +360,8 @@ export function VozHome({ ir, abaInicial }: { ir: (t: TelaVoz) => void; abaInici
       {/* NOVO (Rotina Amiga): área dos anúncios — próxima etapa da rotina; sem etapa, o anúncio */}
       {/* versão gratuita: anúncio (fictício no teste) que só abre segurando 5 s; assinante não vê */}
       {/* tela calma: sem anúncio piscando */}
-      <ProximoPasso anuncio={calma ? undefined : <AnuncioProtegido anuncio={anuncioPainel || ANUNCIO_PLANO} aoAbrir={(a) => abrirAnuncio(a)} />} />
-      {!calma && limites.anuncios ? (
+      <ProximoPasso anuncio={calma || COPIA ? undefined : <AnuncioProtegido anuncio={anuncioPainel || ANUNCIO_PLANO} aoAbrir={(a) => abrirAnuncio(a)} />} />
+      {!calma && !COPIA && limites.anuncios ? (
         <Pressable onPress={() => adulto(() => ir({ n: 'assinatura' } as TelaVoz), 'Planos')} accessibilityRole="button" accessibilityLabel="remover anúncio" style={{ alignSelf: 'center', paddingVertical: 4, paddingHorizontal: 10, marginTop: -6, marginBottom: 6 }}>
           <Text style={{ fontSize: 11.5, color: '#64748B', fontWeight: '700', textAlign: 'center' }}>{TX_REMOVER[s.defs.idioma] || TX_REMOVER.pt}</Text>
         </Pressable>

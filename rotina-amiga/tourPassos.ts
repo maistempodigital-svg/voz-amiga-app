@@ -1,3 +1,4 @@
+import { COPIA } from './copia';
 // Passos do TOUR do aplicativo (pt / en / es). Cada passo destaca um botão (alvo) e mostra uma mini demonstração.
 // Textos baseados no tour original do Voz Amiga + os botões novos (Prêmios, Rotina, Relatório, Tour).
 import type { TipoDemo } from './tourDemo';
@@ -20,7 +21,7 @@ const SEG5 = { pt: 'Segure 5 segundos', en: 'Hold 5 seconds', es: 'Mantén 5 seg
 const TOQUE = { pt: 'Toque', en: 'Tap', es: 'Toca' };
 
 // v2.0.3: tour CURTO — um botão de cada vez, frase curta (o tour antigo e completo continua em PASSOS_TOUR_COMPLETO).
-export const PASSOS_TOUR: PassoTour[] = [
+const PASSOS_TOUR_BASE: PassoTour[] = [
   { id: 'oi', tela: 'home', parte: 0,
     pt: { t: '👋 Oi! Vou te mostrar o app', d: 'Um botão de cada vez. É rapidinho.' },
     en: { t: '👋 Hi! Let me show you the app', d: 'One button at a time. It is quick.' },
@@ -68,7 +69,7 @@ export const PASSOS_TOUR: PassoTour[] = [
 ];
 
 /** Tour completo antigo (todas as telas, com demonstrações). */
-export const PASSOS_TOUR_COMPLETO: PassoTour[] = [
+const PASSOS_TOUR_COMPLETO_BASE: PassoTour[] = [
   // ---------------- 0) TELA INICIAL
   { id: 'oi', tela: 'home', parte: 0,
     pt: { t: '👋 Bem-vindo ao Voz Amiga!', d: 'Vou mostrar cada botão do aplicativo e o que ele faz. Eu vou lendo em voz alta e mostrando uma demonstração. Você pode pular uma parte ou rever tudo depois em Ajustes, Tour do aplicativo.' },
@@ -321,3 +322,7 @@ export const UI_TOUR = {
   en: { passo: 'STEP', de: 'OF', pular: 'Exit', pularParte: 'Skip part', voltar: 'Back', proximo: 'Next →', concluir: 'Done', ouvir: 'Listen', curso: '🎓 Want to learn more? Open the course for parents' },
   es: { passo: 'PASO', de: 'DE', pular: 'Salir', pularParte: 'Saltar parte', voltar: 'Atrás', proximo: 'Siguiente →', concluir: 'Listo', ouvir: 'Escuchar', curso: '🎓 ¿Quieres aprender más? Abre el curso para los padres' },
 };
+
+// cópia presente: sem os passos de assinatura, sugestões (anúncios) e curso
+export const PASSOS_TOUR: PassoTour[] = COPIA ? PASSOS_TOUR_BASE.filter((p) => !['aj_assinatura', 'aj_sugestoes', 'aj_curso'].includes(p.id)) : PASSOS_TOUR_BASE;
+export const PASSOS_TOUR_COMPLETO: PassoTour[] = COPIA ? PASSOS_TOUR_COMPLETO_BASE.filter((p) => !['aj_assinatura', 'aj_sugestoes', 'aj_curso'].includes(p.id)) : PASSOS_TOUR_COMPLETO_BASE;

@@ -1,3 +1,4 @@
+import { COPIA } from '../copia';
 // Botões para o MENU DE CIMA do Voz (PRÊMIOS e METAS — Metas e Conquistas ficam juntas na mesma tela)
 // e para a tela AJUSTES E OPÇÕES do Voz (Rotina Amiga, Relatório completo).
 // Se o Voz já tem o componente de botão dele, use só os "itens" (useItensMenuRotina / useItensAjustesRotina)
@@ -47,7 +48,7 @@ export const useItensAjustesRotina = (): ItemMenu[] => {
     // Ajuda e Tour juntos num quadro só (o tour começa pelo botão no topo da Ajuda). "Registrar momento" fica dentro do Relatório.
     { id: 'ajuda', rotulo: R('AJUDA E TOUR', 'HELP & TOUR', 'AYUDA Y TOUR'), icone: { f: 'feather', n: 'help-circle' }, cor: '#0284C7', fundo: '#F0F9FF', fundoIcone: '#E0F2FE', segurarMs: 0, aoTocar: () => abrir({ nome: 'ajuda' }) },
     // v14: curso dos pais (com o mascote) e o painel "Mais funções" (liga/desliga cada novidade)
-    ...(recurso('curso') ? [{ id: 'cursoPais' as const, rotulo: R('CURSO PARA PAIS', 'PARENTS COURSE', 'CURSO PARA PADRES'), icone: { f: 'mci' as const, n: 'school-outline' }, cor: '#EA580C', fundo: '#FFF7ED', fundoIcone: '#FFEDD5', segurarMs: 0, aoTocar: () => abrir({ nome: 'v14', tela: 'curso' }) }] : []),
+    ...(!COPIA && recurso('curso') ? [{ id: 'cursoPais' as const, rotulo: R('CURSO PARA PAIS', 'PARENTS COURSE', 'CURSO PARA PADRES'), icone: { f: 'mci' as const, n: 'school-outline' }, cor: '#EA580C', fundo: '#FFF7ED', fundoIcone: '#FFEDD5', segurarMs: 0, aoTocar: () => abrir({ nome: 'v14', tela: 'curso' }) }] : []),
     // v14.3: "Mais funções" foi para dentro das DEFINIÇÕES (<FuncoesDoApp />), sem quadro repetido aqui
   ];
 };
