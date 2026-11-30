@@ -2,7 +2,9 @@
 # Pacote e chave DIFERENTES do app da loja (com.vozamiga.presente): instala ao lado, não substitui nada.
 # Funciona a partir do Android 5.0 e o código web é convertido para WebViews antigas.
 name: APK copia presente
-on: workflow_dispatch
+on:
+  push:
+    branches: [copia-presente]
 permissions:
   contents: write
 jobs:
