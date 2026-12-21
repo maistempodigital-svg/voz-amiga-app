@@ -1,10 +1,13 @@
 package digital.maistempo.olharfala
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Matrix
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Bundle
@@ -15,11 +18,12 @@ import android.speech.tts.TextToSpeech
 import android.util.Size
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
-import android.widget.ScrollView
+import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.camera.core.CameraSelector
@@ -29,6 +33,7 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.widget.TextViewCompat
 import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.core.Delegate
@@ -37,78 +42,55 @@ import com.google.mediapipe.tasks.vision.facelandmarker.FaceLandmarker
 import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
-import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.sqrt
 
-data class Token(val value: String, val show: String, val weight: Double)
+/** Uma tecla. action: L:<letra>, P:<frase>, W:<palavra>, SPACE, DEL, SPEAK, CLEAR, SOS, BACK */
+class Cell(var label: String, var action: String)
+
+class KeyRow(val cells: MutableList<Cell>, val views: MutableList<TextView>, val container: LinearLayout, val isSuggestion: Boolean = false)
 
 class MainActivity : AppCompatActivity() {
 
-    // ---------- teclado ----------
-    private val allTokens: List<Token> = listOf(
-        Token(" ", "␣espaço", 17.0),
-        Token("A", "A", 14.6), Token("E", "E", 12.6), Token("O", "O", 10.7),
-        Token("S", "S", 7.8), Token("R", "R", 6.5), Token("I", "I", 6.2),
-        Token("N", "N", 5.0), Token("D", "D", 5.0), Token("M", "M", 4.7),
-        Token("U", "U", 4.6), Token("T", "T", 4.3), Token("C", "C", 3.9),
-        Token("#APAGAR", "⌫apagar", 3.5),
-        Token("L", "L", 2.8), Token("P", "P", 2.5),
-        Token("#FALAR", "🔊falar", 2.2),
-        Token("V", "V", 1.7), Token("G", "G", 1.3), Token("H", "H", 1.3),
-        Token("Q", "Q", 1.2), Token("B", "B", 1.0), Token("F", "F", 1.0),
-        Token("Ç", "Ç", 0.5), Token("Z", "Z", 0.5), Token("J", "J", 0.4),
-        Token("Ã", "Ã", 0.4), Token("X", "X", 0.2),
-        Token("#LIMPAR", "🗑limpar", 0.15),
-        Token("K", "K", 0.05), Token("W", "W", 0.04), Token("Y", "Y", 0.04)
-    ).sortedByDescending { it.weight }
+    // ---------- ajustes (guardados no celular) ----------
+    private var stepMs = 1300L        // quanto tempo a luz fica em cada linha/letra
+    private var blinkMs = 500L        // quanto tempo precisa fechar os olhos para valer
 
-    private var current: List<Token> = allTokens
-    private var leftGroup: List<Token> = emptyList()
-    private var rightGroup: List<Token> = emptyList()
+    // ---------- estado da varredura ----------
+    private val rows = ArrayList<KeyRow>()
+    private lateinit var suggestionRow: KeyRow
+    private var mode = 0              // 0 = escolhendo linha, 1 = escolhendo tecla
+    private var rowIdx = -1
+    private var colIdx = -1
+    private var colLoops = 0
+    private var started = false
+    private var paused = false
+    private var holdUntil = 0L
     private val typed = StringBuilder()
+    private val learned = HashMap<String, Int>()
 
-    // ---------- olhar ----------
-    // Dois sinais: 0 = posição da íris dentro do olho, 1 = "blendshapes" do MediaPipe.
-    // Na calibração o app mede os dois e fica com o que separa melhor esquerda e direita.
-    private enum class Phase { CAL_CENTER, CAL_LEFT, CAL_RIGHT, TYPING }
-
-    private val nSig = 2
-    private var phase = Phase.CAL_CENTER
-    private var phaseStart = 0L
-    private var phaseSeen = 0L          // tempo com rosto visível nesta etapa
-    private var lastFrame = 0L
-    private val calSamples = Array(3) { ArrayList<FloatArray>() }
-    private val smooth = FloatArray(nSig) { Float.NaN }
-
-    private var sig = 0
-    private var cCenter = 0f
-    private var cLeft = 0f
-    private var cRight = 0f
-
-    private var sensitivity = 0.5f
-    private val dwellMs = 800L
-    private val longBlinkMs = 1200L
-    private val phaseMs = 3500L
-
-    private var armed = false
-    private var centerSince = 0L
-    private var dwellDir = 0
-    private var dwellStart = 0L
-    private var blinkStart = 0L
+    // ---------- rosto / piscada ----------
+    private var faceSeenAt = 0L
+    private var positionOkSince = 0L
+    private var closedSince = 0L
     private var blinkFired = false
-    private var lastFace = 0L
+    private var baseline = 0.2f
+    private var lastAdvice = ""
 
-    // ---------- peças ----------
+    // ---------- emergência ----------
+    private var sosActive = false
+    private var sosUntil = 0L
+
+    // ---------- peças da tela ----------
+    private lateinit var root: LinearLayout
     private lateinit var preview: PreviewView
     private lateinit var status: TextView
+    private lateinit var positionView: TextView
+    private lateinit var eyeBar: ProgressBar
     private lateinit var typedView: TextView
-    private lateinit var dirView: TextView
-    private lateinit var sensView: TextView
-    private lateinit var bar: GazeBar
-    private lateinit var leftPanel: PanelView
-    private lateinit var rightPanel: PanelView
+    private lateinit var settingsView: TextView
+    private lateinit var pauseBtn: Button
+    private lateinit var sosBtn: Button
 
     private val main = Handler(Looper.getMainLooper())
     private lateinit var executor: ExecutorService
@@ -116,142 +98,455 @@ class MainActivity : AppCompatActivity() {
     private var lastTs = 0L
     private var tts: TextToSpeech? = null
     private var tone: ToneGenerator? = null
+    private var alarmTone: ToneGenerator? = null
+
+    private val prefs by lazy { getSharedPreferences("olharfala", Context.MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        stepMs = prefs.getLong("stepMs", 1300L)
+        blinkMs = prefs.getLong("blinkMs", 500L)
+        prefs.getString("learned", "")?.split(";")?.forEach {
+            val p = it.split("=")
+            if (p.size == 2) learned[p[0]] = p[1].toIntOrNull() ?: 0
+        }
         buildUi()
         executor = Executors.newSingleThreadExecutor()
         tts = TextToSpeech(this) { st ->
             if (st == TextToSpeech.SUCCESS) tts?.language = Locale("pt", "BR")
         }
-        tone = try { ToneGenerator(AudioManager.STREAM_MUSIC, 70) } catch (e: Exception) { null }
+        tone = try { ToneGenerator(AudioManager.STREAM_MUSIC, 80) } catch (e: Exception) { null }
 
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
             start()
         } else {
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CAMERA), 10)
         }
+        main.post(ticker)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) start()
-        else status.text = "Preciso da câmera para ver seus olhos. Feche e abra o app e toque em Permitir."
+        else status.text = "Preciso da câmera para ver suas piscadas. Feche e abra o app e toque em Permitir."
     }
 
     private fun Int.dp(): Int = (this * resources.displayMetrics.density).toInt()
 
-    // Tela deitada: grupo da ESQUERDA | meio (texto, câmera, botões) | grupo da DIREITA
+    private fun box(color: Int, radius: Int = 10): GradientDrawable = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = radius.dp().toFloat()
+    }
+
+    // ================= TELA =================
     private fun buildUi() {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(Color.parseColor("#0B1220"))
-            setPadding(4.dp(), 4.dp(), 4.dp(), 4.dp())
-        }
-
-        leftPanel = PanelView(this).apply { setOnClickListener { if (phase == Phase.TYPING) choose(-1) } }
-        rightPanel = PanelView(this).apply { setOnClickListener { if (phase == Phase.TYPING) choose(1) } }
-
-        val scroll = ScrollView(this)
-        val mid = LinearLayout(this).apply {
+        root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(6.dp(), 0, 6.dp(), 0)
+            setBackgroundColor(Color.parseColor("#0B1220"))
+            setPadding(6.dp(), 6.dp(), 6.dp(), 6.dp())
         }
-        scroll.addView(mid)
 
+        // topo: câmera pequena + avisos
         val top = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         preview = PreviewView(this).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
-        top.addView(preview, LinearLayout.LayoutParams(96.dp(), 72.dp()))
+        top.addView(preview, LinearLayout.LayoutParams(66.dp(), 88.dp()))
+        val info = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(8.dp(), 0, 0, 0)
+        }
         status = TextView(this).apply {
             text = "Abrindo a câmera…"
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            setPadding(8.dp(), 0, 0, 0)
         }
-        top.addView(status, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        mid.addView(top)
+        positionView = TextView(this).apply {
+            setTextColor(Color.parseColor("#F59E0B"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTypeface(typeface, Typeface.BOLD)
+        }
+        eyeBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
+        info.addView(status)
+        info.addView(positionView)
+        info.addView(eyeBar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 10.dp()))
+        top.addView(info, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(top)
+
+        sosBtn = Button(this).apply {
+            text = "PARAR ALARME"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+            setTextColor(Color.WHITE)
+            background = box(Color.parseColor("#991B1B"))
+            visibility = View.GONE
+            setOnClickListener { stopSos() }
+        }
+        root.addView(sosBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 70.dp()))
 
         typedView = TextView(this).apply {
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
-            setBackgroundColor(Color.parseColor("#111827"))
-            setPadding(10.dp(), 6.dp(), 10.dp(), 6.dp())
-            minHeight = 52.dp()
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
+            background = box(Color.parseColor("#111827"))
+            setPadding(12.dp(), 6.dp(), 12.dp(), 6.dp())
+            minHeight = 56.dp()
             hint = "Sua frase aparece aqui"
             setHintTextColor(Color.parseColor("#6B7280"))
         }
-        mid.addView(typedView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = 6.dp()
+        root.addView(typedView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = 6.dp(); bottomMargin = 4.dp()
         })
 
-        dirView = TextView(this).apply {
-            text = "—"
-            setTextColor(Color.parseColor("#9CA3AF"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
-            gravity = Gravity.CENTER
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        // teclado
+        val keyboard = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun addRow(cells: List<Cell>, isSug: Boolean = false, weight: Float = 1f): KeyRow {
+            val c = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(2.dp(), 2.dp(), 2.dp(), 2.dp())
+            }
+            val row = KeyRow(cells.toMutableList(), ArrayList(), c, isSug)
+            for (cell in cells) {
+                val tv = TextView(this).apply {
+                    text = cell.label
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.WHITE)
+                    setTypeface(typeface, Typeface.BOLD)
+                    maxLines = 2
+                    setPadding(2.dp(), 2.dp(), 2.dp(), 2.dp())
+                    TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(this, 9, 36, 1, TypedValue.COMPLEX_UNIT_SP)
+                    setOnClickListener { touchCell(row, cell) }
+                }
+                row.views.add(tv)
+                c.addView(tv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+                    setMargins(2.dp(), 0, 2.dp(), 0)
+                })
+            }
+            keyboard.addView(c, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, weight))
+            rows.add(row)
+            return row
         }
-        mid.addView(dirView)
+        addRow(listOf(
+            Cell("Estou com dor", "P:Estou com dor"),
+            Cell("Quero água", "P:Quero água"),
+            Cell("Chame alguém", "P:Chame alguém, por favor"),
+            Cell("Sim", "P:Sim"),
+            Cell("Não", "P:Não"),
+            Cell("🚨 SOCORRO", "SOS")
+        ), weight = 1.1f)
+        suggestionRow = addRow(List(4) { Cell("", "") }, isSug = true, weight = 1f)
+        for (s in listOf("ABCDEF", "GHIJKL", "MNOPQR", "STUVWX")) addRow(s.map { Cell(it.toString(), "L:$it") })
+        addRow(listOf("Y", "Z", "Ç", "Ã", "É", "Õ").map { Cell(it, "L:$it") })
+        addRow(listOf(
+            Cell("␣ espaço", "SPACE"),
+            Cell("⌫ apagar", "DEL"),
+            Cell("🔊 falar", "SPEAK"),
+            Cell("🗑 limpar", "CLEAR")
+        ))
+        root.addView(keyboard, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        bar = GazeBar(this)
-        mid.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 34.dp()))
-
-        mid.addView(TextView(this).apply {
-            text = "Olhe para o lado e segure • Feche os olhos 1 s = voltar"
+        // ajustes (para o cuidador, por toque)
+        settingsView = TextView(this).apply {
             setTextColor(Color.parseColor("#9CA3AF"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             gravity = Gravity.CENTER
-        })
-
+        }
+        root.addView(settingsView)
         fun btn(label: String, action: () -> Unit) = Button(this).apply {
             text = label
             isAllCaps = false
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            minHeight = 0
+            minimumHeight = 0
+            setPadding(2.dp(), 6.dp(), 2.dp(), 6.dp())
             setOnClickListener { action() }
         }
-        val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        row1.addView(btn("Calibrar") { startCalibration() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        row1.addView(btn("Voltar") { goBack() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        row1.addView(btn("Falar") { speakTyped() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        mid.addView(row1)
+        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        pauseBtn = btn("⏸ Pausar") { togglePause() }
+        val lp = { LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) }
+        bar.addView(pauseBtn, lp())
+        bar.addView(btn("🐢 Mais lento") { changeStep(250) }, lp())
+        bar.addView(btn("🐇 Mais rápido") { changeStep(-250) }, lp())
+        bar.addView(btn("👁 Piscada −") { changeBlink(-100) }, lp())
+        bar.addView(btn("👁 Piscada +") { changeBlink(100) }, lp())
+        root.addView(bar)
 
-        val row2 = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        sensView = TextView(this).apply {
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-            gravity = Gravity.CENTER
-        }
-        row2.addView(btn("− fácil") { changeSens(-0.1f) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        row2.addView(sensView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f))
-        row2.addView(btn("+ firme") { changeSens(0.1f) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        mid.addView(row2)
-        updateSensText()
-
-        root.addView(leftPanel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-        root.addView(scroll, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.25f))
-        root.addView(rightPanel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         setContentView(root)
+        updateSuggestions()
+        updateSettingsText()
+        render()
     }
 
-    private fun changeSens(d: Float) {
-        sensitivity = (sensitivity + d).coerceIn(0.2f, 0.9f)
-        bar.threshold = sensitivity
-        bar.invalidate()
-        updateSensText()
+    private fun updateSettingsText() {
+        settingsView.text = "Luz: %.1f s por passo  •  Piscada: %.1f s de olhos fechados".format(stepMs / 1000f, blinkMs / 1000f)
     }
 
-    private fun updateSensText() {
-        sensView.text = "Olhar até: ${(sensitivity * 100).toInt()}%"
+    private fun changeStep(d: Long) {
+        stepMs = (stepMs + d).coerceIn(500L, 4000L)
+        prefs.edit().putLong("stepMs", stepMs).apply()
+        updateSettingsText()
     }
 
-    // ---------- câmera + MediaPipe ----------
+    private fun changeBlink(d: Long) {
+        blinkMs = (blinkMs + d).coerceIn(200L, 2000L)
+        prefs.edit().putLong("blinkMs", blinkMs).apply()
+        updateSettingsText()
+    }
+
+    private fun togglePause() {
+        paused = !paused
+        pauseBtn.text = if (paused) "▶ Continuar" else "⏸ Pausar"
+        if (paused) { mode = 0; rowIdx = -1; colIdx = -1; render() }
+        status.text = if (paused) "Pausado. Toque em Continuar." else "Pisque quando a luz chegar onde você quer."
+    }
+
+    // ================= DESENHO DA LUZ =================
+    private val cNormal = Color.parseColor("#1F2937")
+    private val cPhrase = Color.parseColor("#1E3A8A")
+    private val cSos = Color.parseColor("#7F1D1D")
+    private val cSug = Color.parseColor("#134E4A")
+    private val cAction = Color.parseColor("#3B0764")
+    private val cRowLit = Color.parseColor("#B45309")
+    private val cCellDim = Color.parseColor("#78350F")
+    private val cCellLit = Color.parseColor("#16A34A")
+
+    private fun baseColor(r: Int, cell: Cell): Int = when {
+        cell.action == "SOS" -> cSos
+        r == 0 -> cPhrase
+        rows[r].isSuggestion -> cSug
+        r == rows.size - 1 -> cAction
+        else -> cNormal
+    }
+
+    private fun render() {
+        for ((r, row) in rows.withIndex()) {
+            row.container.background = if (r == rowIdx && mode == 0) box(Color.parseColor("#F59E0B"), 8) else null
+            for ((c, v) in row.views.withIndex()) {
+                val cell = row.cells[c]
+                val color = when {
+                    r == rowIdx && mode == 0 -> cRowLit
+                    r == rowIdx && mode == 1 && c == colIdx -> cCellLit
+                    r == rowIdx && mode == 1 -> cCellDim
+                    else -> baseColor(r, cell)
+                }
+                v.background = box(color, 8)
+                v.alpha = if (row.isSuggestion && cell.label.isEmpty()) 0.3f else 1f
+            }
+        }
+        // "voltar" fica na última posição ao escolher tecla
+        if (mode == 1 && rowIdx >= 0) {
+            val n = rows[rowIdx].cells.size
+            status.text = if (colIdx == n) "↩ Piscar agora = VOLTAR para as linhas" else "Pisque quando a luz chegar na tecla."
+        }
+    }
+
+    // ================= VARREDURA =================
+    private val ticker = object : Runnable {
+        override fun run() {
+            tick()
+            main.postDelayed(this, 100)
+        }
+    }
+    private var lastStep = 0L
+
+    private fun faceVisible(now: Long) = now - faceSeenAt < 700
+
+    private fun tick() {
+        val now = SystemClock.uptimeMillis()
+        if (sosActive) { sosTick(now); return }
+        if (!started || paused) return
+        if (!faceVisible(now)) {
+            if (rowIdx != -1 || mode != 0) { mode = 0; rowIdx = -1; colIdx = -1; render() }
+            status.text = "Não estou vendo seu rosto. A luz espera você voltar."
+            return
+        }
+        if (now < holdUntil) return
+        val wait = if (mode == 1 && colIdx == 0) (stepMs * 1.4).toLong() else stepMs
+        if (now - lastStep < wait) return
+        lastStep = now
+        if (mode == 0) {
+            // acha a próxima linha que não esteja vazia
+            var next = rowIdx
+            do {
+                next = (next + 1) % rows.size
+            } while (rows[next].isSuggestion && rows[next].cells.all { it.label.isEmpty() })
+            rowIdx = next
+            status.text = "Pisque quando a luz chegar na linha da sua letra."
+        } else {
+            val row = rows[rowIdx]
+            var next = colIdx
+            do {
+                next++
+                if (next > row.cells.size) { next = 0; colLoops++ }
+            } while (next < row.cells.size && row.cells[next].label.isEmpty())
+            if (colLoops >= 2) { mode = 0; colIdx = -1; status.text = "Voltei para as linhas." }
+            else colIdx = next
+        }
+        render()
+    }
+
+    private fun onBlink() {
+        if (sosActive) { stopSos(); return }
+        if (!started || paused) return
+        val now = SystemClock.uptimeMillis()
+        if (mode == 0) {
+            if (rowIdx < 0) return
+            mode = 1
+            colIdx = 0
+            colLoops = 0
+            lastStep = now
+            tone?.startTone(ToneGenerator.TONE_PROP_BEEP, 90)
+            render()
+        } else {
+            val row = rows[rowIdx]
+            if (colIdx >= row.cells.size) {
+                tone?.startTone(ToneGenerator.TONE_PROP_NACK, 120)
+            } else {
+                doAction(row.cells[colIdx])
+            }
+            mode = 0
+            rowIdx = -1
+            colIdx = -1
+            holdUntil = now + 1000
+            lastStep = 0
+            render()
+        }
+    }
+
+    private fun touchCell(row: KeyRow, cell: Cell) {
+        if (cell.label.isEmpty()) return
+        doAction(cell)
+        mode = 0; rowIdx = -1; colIdx = -1
+        holdUntil = SystemClock.uptimeMillis() + 1000
+        render()
+    }
+
+    // ================= AÇÕES =================
+    private fun currentPartial(): String {
+        val i = typed.lastIndexOf(" ")
+        return typed.substring(i + 1)
+    }
+
+    private fun previousWord(): String {
+        val t = typed.toString().trimEnd()
+        if (!typed.endsWith(" ")) return ""
+        val i = t.lastIndexOf(" ")
+        return Words.norm(t.substring(i + 1))
+    }
+
+    private fun learn(word: String) {
+        val w = word.trim().uppercase()
+        if (w.length < 2) return
+        learned[w] = (learned[w] ?: 0) + 1
+        val s = learned.entries.sortedByDescending { it.value }.take(300).joinToString(";") { "${it.key}=${it.value}" }
+        prefs.edit().putString("learned", s).apply()
+    }
+
+    private fun doAction(cell: Cell) {
+        val a = cell.action
+        when {
+            a.startsWith("L:") -> typed.append(a.substring(2))
+            a.startsWith("W:") -> {
+                val p = currentPartial()
+                typed.setLength(typed.length - p.length)
+                val w = a.substring(2)
+                typed.append(w).append(" ")
+                learn(w)
+            }
+            a.startsWith("P:") -> speak(a.substring(2))
+            a == "SPACE" -> {
+                learn(currentPartial())
+                if (typed.isNotEmpty() && !typed.endsWith(" ")) typed.append(" ")
+            }
+            a == "DEL" -> if (typed.isNotEmpty()) typed.setLength(typed.length - 1)
+            a == "SPEAK" -> {
+                learn(currentPartial())
+                speak(typed.toString())
+            }
+            a == "CLEAR" -> typed.setLength(0)
+            a == "SOS" -> startSos()
+        }
+        typedView.text = typed.toString()
+        updateSuggestions()
+        if (!a.startsWith("P:") && a != "SOS" && a != "SPEAK") tone?.startTone(ToneGenerator.TONE_PROP_ACK, 120)
+    }
+
+    private fun updateSuggestions() {
+        val partial = Words.norm(currentPartial())
+        val found = ArrayList<String>()
+        if (partial.isEmpty()) {
+            val prev = previousWord()
+            Words.next[prev]?.let { found.addAll(it) }
+            if (prev.isEmpty() && typed.isEmpty()) {
+                found.clear(); found.addAll(Words.next[""] ?: emptyList())
+            }
+        } else {
+            val learnedSorted = learned.entries.sortedByDescending { it.value }.map { it.key }
+            for (w in learnedSorted + Words.list) {
+                val n = Words.norm(w)
+                if (n.startsWith(partial) && n != partial && found.none { Words.norm(it) == n }) found.add(w)
+                if (found.size >= 4) break
+            }
+        }
+        for (i in 0 until 4) {
+            val w = found.getOrNull(i) ?: ""
+            suggestionRow.cells[i].label = w
+            suggestionRow.cells[i].action = if (w.isEmpty()) "" else "W:$w"
+            suggestionRow.views[i].text = w
+        }
+    }
+
+    private fun speak(s: String) {
+        val t = s.trim()
+        if (t.isEmpty()) return
+        tts?.speak(t.lowercase(Locale("pt", "BR")), TextToSpeech.QUEUE_FLUSH, null, "fala")
+    }
+
+    // ================= EMERGÊNCIA =================
+    private fun startSos() {
+        sosActive = true
+        sosUntil = SystemClock.uptimeMillis() + 60_000
+        sosBtn.visibility = View.VISIBLE
+        status.text = "ALARME LIGADO. Pisque ou toque em PARAR ALARME."
+        try {
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            am.setStreamVolume(AudioManager.STREAM_ALARM, am.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0)
+        } catch (e: Exception) { }
+        if (alarmTone == null) alarmTone = try { ToneGenerator(AudioManager.STREAM_ALARM, 100) } catch (e: Exception) { null }
+        lastSosBeep = 0L
+        lastSosSpeak = 0L
+    }
+
+    private var lastSosBeep = 0L
+    private var lastSosSpeak = 0L
+
+    private fun sosTick(now: Long) {
+        if (now > sosUntil) { stopSos(); return }
+        val flash = (now / 400) % 2 == 0L
+        root.setBackgroundColor(if (flash) Color.parseColor("#B91C1C") else Color.parseColor("#0B1220"))
+        if (now - lastSosBeep > 1200) {
+            lastSosBeep = now
+            alarmTone?.startTone(ToneGenerator.TONE_CDMA_EMERGENCY_RINGBACK, 1000)
+        }
+        if (now - lastSosSpeak > 6000) {
+            lastSosSpeak = now
+            tts?.speak("Socorro! Preciso de ajuda!", TextToSpeech.QUEUE_FLUSH, null, "sos")
+        }
+    }
+
+    private fun stopSos() {
+        sosActive = false
+        alarmTone?.stopTone()
+        tts?.stop()
+        sosBtn.visibility = View.GONE
+        root.setBackgroundColor(Color.parseColor("#0B1220"))
+        status.text = "Alarme desligado."
+        mode = 0; rowIdx = -1; colIdx = -1
+        holdUntil = SystemClock.uptimeMillis() + 2000
+        render()
+    }
+
+    // ================= CÂMERA + ROSTO =================
     private fun start() {
         executor.execute {
             try {
@@ -270,9 +565,12 @@ class MainActivity : AppCompatActivity() {
                     .setMinTrackingConfidence(0.4f)
                     .build()
                 landmarker = FaceLandmarker.createFromOptions(this, opts)
-                main.post { startCamera(); startCalibration() }
+                main.post {
+                    startCamera()
+                    status.text = "Ajuste a posição: rosto inteiro na câmera, uns 40 a 50 cm."
+                }
             } catch (e: Exception) {
-                main.post { status.text = "Erro ao carregar o leitor de olhos: ${e.message}" }
+                main.post { status.text = "Erro ao carregar o leitor de rosto: ${e.message}" }
             }
         }
     }
@@ -284,7 +582,7 @@ class MainActivity : AppCompatActivity() {
             val provider = future.get()
             val prev = Preview.Builder().build().also { it.setSurfaceProvider(preview.surfaceProvider) }
             val analysis = ImageAnalysis.Builder()
-                .setTargetResolution(Size(960, 720))
+                .setTargetResolution(Size(480, 640))
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
                 .build()
@@ -296,36 +594,43 @@ class MainActivity : AppCompatActivity() {
                         val m = Matrix().apply { postRotate(rot.toFloat()) }
                         Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
                     } else bmp
+                    // claridade média da imagem
+                    val small = Bitmap.createScaledBitmap(up, 16, 12, false)
+                    var sum = 0L
+                    for (y in 0 until 12) for (x in 0 until 16) {
+                        val c = small.getPixel(x, y)
+                        sum += (Color.red(c) + Color.green(c) + Color.blue(c)) / 3
+                    }
+                    val light = sum / (16 * 12).toFloat()
+
                     var ts = SystemClock.uptimeMillis()
                     if (ts <= lastTs) ts = lastTs + 1
                     lastTs = ts
                     val res = landmarker?.detectForVideo(BitmapImageBuilder(up).build(), ts)
                     val lms = res?.faceLandmarks()
-                    val bs = res?.faceBlendshapes()
-                    if (lms != null && lms.isNotEmpty() && lms[0].size >= 478) {
+                    if (lms != null && lms.isNotEmpty()) {
                         val p = lms[0]
-                        // íris dentro do olho: 0 = num canto, 1 = no outro (nos dois olhos, mesma direção na imagem)
-                        fun ratio(a: Int, b: Int, iris: Int): Float {
-                            val x1 = min(p[a].x(), p[b].x())
-                            val x2 = max(p[a].x(), p[b].x())
-                            val w = x2 - x1
-                            return if (w < 1e-4f) 0.5f else (p[iris].x() - x1) / w
+                        var minX = 1f; var maxX = 0f; var minY = 1f; var maxY = 0f
+                        for (l in p) {
+                            minX = min(minX, l.x()); maxX = max(maxX, l.x())
+                            minY = min(minY, l.y()); maxY = max(maxY, l.y())
                         }
-                        val irisSig = (ratio(33, 133, 468) + ratio(362, 263, 473)) / 2f - 0.5f
-                        var blendSig = 0f
                         var blink = 0f
-                        if (bs != null && bs.isPresent && bs.get().isNotEmpty()) {
-                            val m = HashMap<String, Float>()
-                            for (cat in bs.get()[0]) m[cat.categoryName()] = cat.score()
-                            val toA = (m["eyeLookOutLeft"] ?: 0f) + (m["eyeLookInRight"] ?: 0f)
-                            val toB = (m["eyeLookInLeft"] ?: 0f) + (m["eyeLookOutRight"] ?: 0f)
-                            blendSig = (toA - toB) / 2f
-                            blink = ((m["eyeBlinkLeft"] ?: 0f) + (m["eyeBlinkRight"] ?: 0f)) / 2f
+                        val bs = res.faceBlendshapes()
+                        if (bs.isPresent && bs.get().isNotEmpty()) {
+                            var l = 0f; var r = 0f
+                            for (cat in bs.get()[0]) {
+                                if (cat.categoryName() == "eyeBlinkLeft") l = cat.score()
+                                if (cat.categoryName() == "eyeBlinkRight") r = cat.score()
+                            }
+                            blink = (l + r) / 2f
                         }
-                        val s = floatArrayOf(irisSig, blendSig)
-                        main.post { onGaze(s, blink) }
+                        val fw = maxX - minX
+                        val cx = (minX + maxX) / 2f
+                        val cy = (minY + maxY) / 2f
+                        main.post { onFace(blink, fw, cx, cy, light) }
                     } else {
-                        main.post { onNoFace() }
+                        main.post { onNoFace(light) }
                     }
                 } catch (e: Exception) {
                     // ignora quadro com problema
@@ -342,288 +647,71 @@ class MainActivity : AppCompatActivity() {
         }, ContextCompat.getMainExecutor(this))
     }
 
-    // ---------- calibração ----------
-    private fun startCalibration() {
-        phase = Phase.CAL_CENTER
-        resetPhase()
-        for (l in calSamples) l.clear()
-        for (i in 0 until nSig) smooth[i] = Float.NaN
-        current = allTokens
-        refreshCalibrationUi()
-    }
-
-    private fun resetPhase() {
-        phaseStart = SystemClock.uptimeMillis()
-        phaseSeen = 0L
-        lastFrame = 0L
-    }
-
-    private fun refreshCalibrationUi() {
-        leftPanel.progress = 0f
-        rightPanel.progress = 0f
-        bar.active = false
-        when (phase) {
-            Phase.CAL_CENTER -> {
-                status.text = "Calibrando 1/3: olhe para o MEIO da tela. Não mexa a cabeça."
-                leftPanel.text = ""; rightPanel.text = ""
-                leftPanel.highlight = false; rightPanel.highlight = false
-                leftPanel.dim = true; rightPanel.dim = true
-                dirView.text = "● OLHE AQUI ●"
-                dirView.setTextColor(Color.parseColor("#F59E0B"))
-            }
-            Phase.CAL_LEFT -> {
-                status.text = "Calibrando 2/3: olhe para o canto ESQUERDO (só os olhos)."
-                leftPanel.text = "← OLHE AQUI"; rightPanel.text = ""
-                leftPanel.highlight = true; rightPanel.highlight = false
-                leftPanel.dim = false; rightPanel.dim = true
-                dirView.text = ""
-            }
-            Phase.CAL_RIGHT -> {
-                status.text = "Calibrando 3/3: olhe para o canto DIREITO (só os olhos)."
-                leftPanel.text = ""; rightPanel.text = "OLHE AQUI →"
-                leftPanel.highlight = false; rightPanel.highlight = true
-                leftPanel.dim = true; rightPanel.dim = false
-                dirView.text = ""
-            }
-            Phase.TYPING -> {}
-        }
-    }
-
-    private fun onNoFace() {
+    private fun onNoFace(light: Float) {
         val now = SystemClock.uptimeMillis()
-        lastFrame = 0L
-        if (now - lastFace > 600) {
-            status.text = "Não estou vendo seu rosto. Celular deitado e parado, uns 40 cm do rosto, com luz de frente."
-            bar.active = false
-            dirView.text = "rosto não encontrado"
-            dirView.setTextColor(Color.parseColor("#EF4444"))
-            leftPanel.progress = 0f; rightPanel.progress = 0f
-            dwellDir = 0
+        if (now - faceSeenAt > 700) {
+            positionOkSince = 0L
+            closedSince = 0L
+            eyeBar.progress = 0
+            setAdvice(if (light < 50f) "💡 Está escuro: acenda uma luz de frente para o rosto." else "🙂 Coloque o rosto na frente da câmera.")
         }
     }
 
-    private fun onGaze(raw: FloatArray, blink: Float) {
+    private fun setAdvice(s: String) {
+        if (s != lastAdvice) { positionView.text = s; lastAdvice = s }
+    }
+
+    private fun onFace(blink: Float, faceW: Float, cx: Float, cy: Float, light: Float) {
         val now = SystemClock.uptimeMillis()
-        val wasLost = now - lastFace > 600
-        lastFace = now
-        for (i in 0 until nSig) {
-            smooth[i] = if (smooth[i].isNaN()) raw[i] else smooth[i] + 0.4f * (raw[i] - smooth[i])
+        faceSeenAt = now
+
+        // ---- ajudante de posição ----
+        val advice = when {
+            light < 50f -> "💡 Pouca luz: acenda uma luz de frente para o rosto."
+            faceW < 0.28f -> "↕ Chegue um pouco mais perto."
+            faceW > 0.75f -> "↕ Afaste um pouco o celular."
+            cx < 0.3f || cx > 0.7f -> "↔ Centralize o rosto na câmera."
+            cy < 0.25f || cy > 0.75f -> "↕ Ajuste a altura do celular (rosto no meio)."
+            else -> ""
+        }
+        val ok = advice.isEmpty()
+        setAdvice(if (ok) "✅ Posição boa" else advice)
+        if (ok) { if (positionOkSince == 0L) positionOkSince = now } else positionOkSince = 0L
+        if (!started && positionOkSince != 0L && now - positionOkSince > 1500) {
+            started = true
+            beepStart()
+            status.text = "Pronto! Feche os olhos por meio segundo quando a luz chegar onde você quer."
         }
 
-        if (phase != Phase.TYPING) {
-            if (wasLost) refreshCalibrationUi()
-            // só conta o tempo em que o rosto está sendo visto
-            if (lastFrame != 0L) phaseSeen += (now - lastFrame).coerceAtMost(200)
-            lastFrame = now
-            val idx = phase.ordinal
-            if (phaseSeen > 1200 && blink < 0.55f) calSamples[idx].add(smooth.copyOf())
-            val prog = (phaseSeen.toFloat() / phaseMs).coerceIn(0f, 1f)
-            when (phase) {
-                Phase.CAL_LEFT -> leftPanel.progress = prog
-                Phase.CAL_RIGHT -> rightPanel.progress = prog
-                else -> { leftPanel.progress = prog; rightPanel.progress = prog }
-            }
-            if (phaseSeen >= phaseMs) {
-                if (calSamples[idx].size < 6) { calSamples[idx].clear(); resetPhase(); return }
-                when (phase) {
-                    Phase.CAL_CENTER -> phase = Phase.CAL_LEFT
-                    Phase.CAL_LEFT -> phase = Phase.CAL_RIGHT
-                    Phase.CAL_RIGHT -> { finishCalibration(); return }
-                    else -> {}
-                }
-                resetPhase()
-                beep()
-                refreshCalibrationUi()
-            }
-            return
-        }
-
-        // ---- digitando ----
-        val h = smooth[sig]
-        val pl = (h - cCenter) / (cLeft - cCenter)
-        val pr = (h - cCenter) / (cRight - cCenter)
-        bar.value = if (pr > pl) pr.coerceAtMost(1.3f) else -pl.coerceAtMost(1.3f)
-        if (wasLost) status.text = "Olhe para o lado do grupo que tem a sua letra."
-
-        val blinking = blink > 0.6f
-        if (blinking) {
-            if (blinkStart == 0L) blinkStart = now
-            if (!blinkFired && now - blinkStart >= longBlinkMs) {
+        // ---- piscada longa (de propósito) ----
+        val thr = (baseline + 0.3f).coerceIn(0.45f, 0.75f)
+        if (blink > thr) {
+            if (closedSince == 0L) closedSince = now
+            val held = now - closedSince
+            eyeBar.progress = ((held * 100) / blinkMs).toInt().coerceAtMost(100)
+            if (!blinkFired && held >= blinkMs) {
                 blinkFired = true
-                goBack()
+                onBlink()
             }
-            setProgress(0, 0f)
-            dwellDir = 0
-            armed = false
-            centerSince = 0L
-            dirView.text = "olhos fechados"
-            dirView.setTextColor(Color.parseColor("#9CA3AF"))
-            return
         } else {
-            blinkStart = 0L
+            closedSince = 0L
             blinkFired = false
-        }
-
-        val dir = when {
-            pl > sensitivity -> -1
-            pr > sensitivity -> 1
-            else -> 0
-        }
-        dirView.text = when (dir) { -1 -> "← ESQUERDA"; 1 -> "DIREITA →"; else -> "● centro" }
-        dirView.setTextColor(if (dir == 0) Color.parseColor("#9CA3AF") else Color.parseColor("#22C55E"))
-        bar.active = dir != 0 && armed
-
-        if (!armed) {
-            if (dir == 0) {
-                if (centerSince == 0L) centerSince = now
-                if (now - centerSince > 200) armed = true
-            } else centerSince = 0L
-            setProgress(0, 0f)
-            return
-        }
-
-        if (dir == 0) {
-            dwellDir = 0
-            setProgress(0, 0f)
-            return
-        }
-        if (dir != dwellDir) {
-            dwellDir = dir
-            dwellStart = now
-        }
-        val p = (now - dwellStart).toFloat() / dwellMs
-        setProgress(dir, p)
-        if (p >= 1f) {
-            armed = false
-            centerSince = 0L
-            dwellDir = 0
-            choose(dir)
+            eyeBar.progress = 0
+            baseline = baseline * 0.97f + blink * 0.03f
         }
     }
 
-    private fun stats(list: List<FloatArray>, s: Int): Pair<Float, Float> {
-        val m = list.map { it[s] }.average().toFloat()
-        val v = list.map { (it[s] - m) * (it[s] - m) }.average().toFloat()
-        return Pair(m, sqrt(v))
-    }
-
-    private fun finishCalibration() {
-        var best = -1
-        var bestScore = 0f
-        val res = Array(nSig) { FloatArray(3) }
-        for (s in 0 until nSig) {
-            val (c, sc) = stats(calSamples[0], s)
-            val (l, sl) = stats(calSamples[1], s)
-            val (r, sr) = stats(calSamples[2], s)
-            res[s][0] = c; res[s][1] = l; res[s][2] = r
-            val opposite = (l - c) * (r - c) < 0
-            val noise = (sc + sl + sr) / 3f + 1e-4f
-            val score = min(abs(l - c), abs(r - c)) / noise
-            if (opposite && score > bestScore) { bestScore = score; best = s }
-        }
-        if (best < 0 || bestScore < 0.8f) {
-            status.text = "Não deu para diferenciar os lados. Chegue o celular um pouco mais perto, com luz de frente, e mexa bem os olhos até os cantos."
-            dirView.text = "vamos de novo"
-            dirView.setTextColor(Color.parseColor("#EF4444"))
-            tone?.startTone(ToneGenerator.TONE_PROP_NACK, 200)
-            phase = Phase.CAL_CENTER
-            phaseSeen = -100000L
-            main.postDelayed({ startCalibration() }, 3500)
-            return
-        }
-        sig = best
-        cCenter = res[best][0]; cLeft = res[best][1]; cRight = res[best][2]
-        phase = Phase.TYPING
-        armed = false
-        centerSince = 0L
-        beep()
-        val q = when {
-            bestScore >= 4f -> "ótima"
-            bestScore >= 2f -> "boa"
-            else -> "fraca (se errar muito, calibre de novo mais perto)"
-        }
-        status.text = "Calibrado! Leitura $q. Olhe para o lado do grupo que tem a sua letra."
-        leftPanel.highlight = false; rightPanel.highlight = false
-        leftPanel.dim = false; rightPanel.dim = false
-        current = allTokens
-        showGroups()
-    }
-
-    // ---------- teclado ----------
-    private fun split(items: List<Token>): Pair<List<Token>, List<Token>> {
-        val total = items.sumOf { it.weight }
-        var acc = 0.0
-        var best = 1
-        var bestDiff = Double.MAX_VALUE
-        for (i in 1 until items.size) {
-            acc += items[i - 1].weight
-            val d = abs(total / 2 - acc)
-            if (d < bestDiff) { bestDiff = d; best = i }
-        }
-        return Pair(items.subList(0, best), items.subList(best, items.size))
-    }
-
-    private fun showGroups() {
-        val (l, r) = split(current)
-        leftGroup = l
-        rightGroup = r
-        leftPanel.text = l.joinToString(" ") { it.show }
-        rightPanel.text = r.joinToString(" ") { it.show }
-        setProgress(0, 0f)
-    }
-
-    private fun setProgress(dir: Int, p: Float) {
-        leftPanel.progress = if (dir < 0) p else 0f
-        rightPanel.progress = if (dir > 0) p else 0f
-    }
-
-    private fun choose(dir: Int) {
-        val group = if (dir < 0) leftGroup else rightGroup
-        if (group.isEmpty()) return
-        if (group.size == 1) {
-            apply(group[0])
-            current = allTokens
-        } else {
-            current = group
-            beep()
-        }
-        showGroups()
-    }
-
-    private fun apply(t: Token) {
-        when (t.value) {
-            "#APAGAR" -> if (typed.isNotEmpty()) typed.setLength(typed.length - 1)
-            "#FALAR" -> speakTyped()
-            "#LIMPAR" -> typed.setLength(0)
-            else -> typed.append(t.value)
-        }
-        typedView.text = typed.toString()
-        tone?.startTone(ToneGenerator.TONE_PROP_ACK, 120)
-    }
-
-    private fun goBack() {
-        if (phase != Phase.TYPING) return
-        current = allTokens
-        showGroups()
-        tone?.startTone(ToneGenerator.TONE_PROP_NACK, 150)
-        status.text = "Voltei para o começo."
-    }
-
-    private fun speakTyped() {
-        val s = typed.toString().trim()
-        if (s.isEmpty()) return
-        tts?.speak(s.lowercase(Locale("pt", "BR")), TextToSpeech.QUEUE_FLUSH, null, "fala")
-    }
-
-    private fun beep() {
-        tone?.startTone(ToneGenerator.TONE_PROP_BEEP, 80)
+    private fun beepStart() {
+        tone?.startTone(ToneGenerator.TONE_PROP_ACK, 200)
     }
 
     override fun onDestroy() {
         super.onDestroy()
+        main.removeCallbacksAndMessages(null)
         executor.shutdown()
         try { landmarker?.close() } catch (e: Exception) {}
         tts?.shutdown()
         tone?.release()
+        alarmTone?.release()
     }
 }
