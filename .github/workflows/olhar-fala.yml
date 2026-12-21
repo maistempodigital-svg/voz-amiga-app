@@ -1,0 +1,61 @@
+name: Montar Olhar Fala (beta)
+
+on:
+  push:
+    branches: [beta-olhar]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Baixar o modelo que enxerga o rosto (MediaPipe)
+        run: |
+          mkdir -p app/src/main/assets
+          curl -fL -o app/src/main/assets/face_landmarker.task \
+            https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
+          ls -la app/src/main/assets
+
+      - name: Montar APK de teste
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+          VERSION_NAME: 0.1.${{ github.run_number }}
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Separar arquivos
+        run: |
+          mkdir saida
+          cp app/build/outputs/apk/debug/app-debug.apk "saida/OlharFala-0.1.${{ github.run_number }}-TESTE.apk"
+          echo "chave: teste | versao: 0.1.${{ github.run_number }} | commit: ${{ github.sha }}" > saida/info.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: olhar-fala-teste
+          path: saida
+
+      - name: Publicar no ramo builds-olhar
+        run: |
+          cd saida
+          git init -q
+          git checkout -q -b builds-olhar
+          git config user.name "robo-montagem"
+          git config user.email "robo-montagem@users.noreply.github.com"
+          git add .
+          git commit -qm "build ${{ github.run_number }}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" builds-olhar

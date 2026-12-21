@@ -1,0 +1,8 @@
+build/
+.gradle/
+app/build/
+app/src/main/assets/face_landmarker.task
+local.properties
+*.jks
+*.keystore
+keystore.properties
