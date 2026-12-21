@@ -36,4 +36,5 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:$camerax")
     implementation("androidx.camera:camera-view:$camerax")
     implementation("com.google.mediapipe:tasks-vision:0.10.14")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.6.2")
 }

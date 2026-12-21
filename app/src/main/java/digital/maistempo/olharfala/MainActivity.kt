@@ -38,7 +38,6 @@ import androidx.core.widget.TextViewCompat
 /** Um botão das telas de comunicação. */
 class Item(val label: String, val color: Int, val action: () -> Unit)
 
-enum class Method { BLINK, WINK, HEAD, BROW, MOUTH, TOUCH }
 
 class MainActivity : AppCompatActivity() {
 
@@ -47,7 +46,9 @@ class MainActivity : AppCompatActivity() {
     private var tts: TextToSpeech? = null
     private var tone: ToneGenerator? = null
     private var alarmTone: ToneGenerator? = null
-    private var vision: Vision? = null
+    private var camOk = false
+    private var composeMode = false
+    private var flash = true
     private lateinit var gestures: Gestures
 
     // ---------- ajustes ----------
@@ -124,35 +125,65 @@ class MainActivity : AppCompatActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         loadPrefs()
         gestures = Gestures { raw, dur -> onRaw(raw, dur) }
+        Controls.applyEyeThresholds(prefs, gestures)
         buildShell()
         tts = TextToSpeech(this) { st -> if (st == TextToSpeech.SUCCESS) tts?.language = I18n.locale() }
         tone = try { ToneGenerator(AudioManager.STREAM_MUSIC, 80) } catch (e: Exception) { null }
 
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) startVision()
-        else ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CAMERA), 10)
+        camOk = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        if (!camOk) ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CAMERA), 10)
+        CameraHub.onError = { e -> status.text = e }
 
         when {
             !prefs.contains("region") -> showRegion()
             !prefs.getBoolean("accepted", false) -> showDisclaimer(false)
             !prefs.getBoolean("setup", false) -> showProfile()
             prefs.getBoolean("openSettings", false) -> { prefs.edit().putBoolean("openSettings", false).apply(); showSettings() }
+            prefs.getString("reopen", "") == "quick" -> { prefs.edit().remove("reopen").apply(); showQuickSettings() }
             else -> showMain()
         }
         main.post(ticker)
+        handleIntent(intent)
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        handleIntent(intent)
+    }
+
+    private fun handleIntent(i: android.content.Intent?) {
+        when (i?.getStringExtra("mode")) {
+            "compose" -> { composeMode = true; typed.setLength(0); if (prefs.getBoolean("setup", false)) showKeyboard() }
+            "sos" -> { if (prefs.getBoolean("setup", false)) { showMain(); startSos() } }
+        }
+        i?.removeExtra("mode")
+    }
+
+    override fun onResume() {
+        super.onResume()
+        PhoneControlService.activityVisible = true
+        startCamera()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        PhoneControlService.activityVisible = false
+        CameraHub.setPreview(null)
+        CameraHub.unlisten("act")
+        CameraHub.release("act")
+    }
+
+    private fun startCamera() {
+        if (!camOk) return
+        CameraHub.listen("act") { s -> onSignals(s) }
+        CameraHub.acquire(this, "act")
+        CameraHub.setPreview(preview)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) startVision()
+        if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) { camOk = true; startCamera() }
         else status.text = I18n.t("permission")
-    }
-
-    private fun startVision() {
-        if (vision != null) return
-        vision = Vision(this, preview) { s -> onSignals(s) }.also {
-            it.onError = { e -> status.text = e }
-            it.start()
-        }
     }
 
     private fun loadPrefs() {
@@ -163,6 +194,7 @@ class MainActivity : AppCompatActivity() {
         stepMs = prefs.getLong("stepMs", 1500L)
         audio = prefs.getBoolean("audio", false)
         dark = prefs.getBoolean("dark", false)
+        flash = prefs.getBoolean("flash", true)
         rightEye = if (prefs.getString("rightEye", "EYE_B") == "EYE_A") Raw.EYE_A else Raw.EYE_B
         headRight = if (prefs.getString("headRight", "HEAD_NEG") == "HEAD_POS") Raw.HEAD_POS else Raw.HEAD_NEG
     }
@@ -276,15 +308,34 @@ class MainActivity : AppCompatActivity() {
 
     private fun showDisclaimer(fromSettings: Boolean) {
         val col = column()
-        col.addSpaced(tv(I18n.t("disc_body"), 16f))
-        col.addSpaced(tv(I18n.t(I18n.region.privacyKey), 16f, sub))
+        // cada parte dos avisos num cartão, com título em destaque
+        for (part in I18n.t("disc_body").split("\n\n")) {
+            val lines = part.split("\n", limit = 2)
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = box(panel, 12)
+                setPadding(14.dp(), 10.dp(), 14.dp(), 10.dp())
+            }
+            card.addView(tv(lines[0], 16f, cBlue, true))
+            if (lines.size > 1) card.addView(tv(lines[1], 16f))
+            col.addSpaced(card, 8)
+        }
+        col.addSpaced(tv(I18n.t(I18n.region.privacyKey), 15f, sub))
         if (fromSettings) {
             col.addSpaced(bigButton(I18n.t("close")) { showSettings() })
         } else {
-            val check = CheckBox(this).apply {
-                text = I18n.t("disc_check"); setTextColor(ink); setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            // frase à esquerda, caixinha de seleção à direita
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = box(if (dark) Color.parseColor("#1E293B") else Color.parseColor("#DBEAFE"), 12)
+                setPadding(14.dp(), 12.dp(), 8.dp(), 12.dp())
             }
-            col.addSpaced(check)
+            val check = CheckBox(this).apply { scaleX = 1.4f; scaleY = 1.4f }
+            row.addView(tv(I18n.t("disc_check"), 17f, ink, true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(check, LinearLayout.LayoutParams(56.dp(), 56.dp()))
+            row.setOnClickListener { check.isChecked = !check.isChecked }
+            col.addSpaced(row, 16)
             val go = bigButton(I18n.t("continue"), cLit) {
                 prefs.edit().putBoolean("accepted", true).putLong("acceptedAt", System.currentTimeMillis()).apply()
                 showProfile()
@@ -413,7 +464,8 @@ class MainActivity : AppCompatActivity() {
         calibLabel?.text = I18n.t(testKey(step))
         calibInfo?.text = I18n.t("calib_wait")
         speak(I18n.t(testKey(step)))
-        calibStart = SystemClock.uptimeMillis() + 700
+        calibStart = SystemClock.uptimeMillis() + 900
+        cbN = 0; cbA = 0f; cbB = 0f; cbSince = 0L; cbSide = null
         calibActive = true
         val my = calibStart
         main.postDelayed({
@@ -428,14 +480,64 @@ class MainActivity : AppCompatActivity() {
     private fun calibEvent(raw: Raw, dur: Long) {
         if (!calibActive || SystemClock.uptimeMillis() < calibStart) return
         val step = calibSteps.getOrNull(calibIdx) ?: return
+        if (step == "BLINK" || step.startsWith("WINK")) return // olhos: medidos direto pelos sinais (calibSignals)
         val ok = when (step) {
-            "BLINK" -> raw == Raw.BOTH && dur >= 300
-            "WINK_R", "WINK_L" -> (raw == Raw.EYE_A || raw == Raw.EYE_B) && dur >= 200
             "HEAD_R", "HEAD_L" -> (raw == Raw.HEAD_POS || raw == Raw.HEAD_NEG) && dur >= 150
             "BROW" -> raw == Raw.BROW && dur >= 200
             else -> raw == Raw.MOUTH && dur >= 200
         }
-        if (!ok) return
+        if (ok) calibSuccess(step, raw)
+    }
+
+    // ---- olhos: cada olho tem a sua medida (alguns olhos fecham menos que o outro) ----
+    private var cbN = 0
+    private var cbA = 0f
+    private var cbB = 0f
+    private var cbSince = 0L
+    private var cbSide: Raw? = null
+    private var cbPeakA = 0f
+    private var cbPeakB = 0f
+
+    private fun calibSignals(s: Signals, now: Long) {
+        if (!calibActive || !s.face) return
+        val step = calibSteps.getOrNull(calibIdx) ?: return
+        if (step != "BLINK" && !step.startsWith("WINK")) return
+        if (now < calibStart) {
+            // olhos abertos: medida de base de cada olho
+            cbA = (cbA * cbN + s.eyeA) / (cbN + 1); cbB = (cbB * cbN + s.eyeB) / (cbN + 1); cbN++
+            cbSince = 0L; cbSide = null; cbPeakA = 0f; cbPeakB = 0f
+            return
+        }
+        val da = s.eyeA - cbA
+        val db = s.eyeB - cbB
+        val side: Raw? = if (step == "BLINK") {
+            if (da > 0.2f && db > 0.2f) Raw.BOTH else null
+        } else when {
+            da > 0.15f && da - db > 0.1f -> Raw.EYE_A
+            db > 0.15f && db - da > 0.1f -> Raw.EYE_B
+            else -> null
+        }
+        if (side == null || side != cbSide) {
+            cbSide = side; cbSince = if (side != null) now else 0L
+            cbPeakA = s.eyeA; cbPeakB = s.eyeB
+            return
+        }
+        cbPeakA = maxOf(cbPeakA, s.eyeA); cbPeakB = maxOf(cbPeakB, s.eyeB)
+        if (now - cbSince >= 220) {
+            val e = prefs.edit()
+            fun thr(base: Float, peak: Float) = (base + (peak - base) * 0.5f).coerceIn(0.12f, 0.85f)
+            when (side) {
+                Raw.BOTH -> { e.putFloat("thrA", thr(cbA, cbPeakA)); e.putFloat("thrB", thr(cbB, cbPeakB)) }
+                Raw.EYE_A -> e.putFloat("thrA", thr(cbA, cbPeakA))
+                else -> e.putFloat("thrB", thr(cbB, cbPeakB))
+            }
+            e.apply()
+            Controls.applyEyeThresholds(prefs, gestures)
+            calibSuccess(step, side)
+        }
+    }
+
+    private fun calibSuccess(step: String, raw: Raw) {
         calibActive = false
         calibRaw[step] = raw
         // um olho / cabeça: os dois lados precisam ser diferentes
@@ -452,6 +554,7 @@ class MainActivity : AppCompatActivity() {
             calibRaw["WINK_R"]?.let { rightEye = it }
             calibRaw["HEAD_R"]?.let { headRight = it }
             prefs.edit().putString("rightEye", rightEye.name).putString("headRight", headRight.name).apply()
+            PhoneControlService.instance?.reloadSettings()
             main.postDelayed({ finishSetup() }, 1400)
         } else main.postDelayed({ runCalibStep() }, 1600)
     }
@@ -529,7 +632,8 @@ class MainActivity : AppCompatActivity() {
             listOf(Item(I18n.t("cat_talk"), cBlue) { showList("cat_talk", I18n.talk) },
                 Item(I18n.t("cat_family"), cBlue) { showList("cat_family", I18n.family) }),
             listOf(Item(I18n.t("cat_routine"), cBlue) { showList("cat_routine", I18n.routine) },
-                Item(I18n.t("cat_write"), cPurple) { showKeyboard() })
+                Item(I18n.t("cat_write"), cPurple) { showKeyboard() }),
+            listOf(Item(I18n.t("cat_settings"), cCard) { showQuickSettings() })
         )
         gridPage(hello, rows, back = null)
         screen = Screen.MAIN
@@ -596,8 +700,9 @@ class MainActivity : AppCompatActivity() {
             Item(I18n.t("kb_del"), cPurple) { if (typed.isNotEmpty()) typed.setLength(typed.length - 1); refreshKeyboard() },
             Item(I18n.t("kb_speak"), cLit) { learnPartial(); say(typed.toString()) },
             Item(I18n.t("kb_clear"), cPurple) { typed.setLength(0); refreshKeyboard() },
-            backItem { showMain() }
+            backItem { composeMode = false; showMain() }
         ))
+        if (composeMode) rows.add(0, listOf(Item(I18n.t("kb_insert"), cLit) { insertIntoApp() }))
         gridPage(I18n.t("cat_write"), rows, tvTyped, back = { showMain() })
         screen = Screen.KEYBOARD
     }
@@ -720,6 +825,54 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ================================================================
+    // AJUSTES RÁPIDOS (a própria pessoa muda com os olhos)
+    private fun showQuickSettings() {
+        val info = I18n.t("set_speed").replace("{v}", "%.1f".format(stepMs / 1000f)) +
+            if (method != Method.TOUCH) "  •  " + I18n.t("set_hold").replace("{v}", "%.2f".format(holdMs() / 1000f)) else ""
+        val items = listOf(
+            Item(I18n.t("qs_slower"), cBlue) { stepMs = (stepMs + 250).coerceAtMost(5000); save(); showQuickSettings() },
+            Item(I18n.t("qs_faster"), cBlue) { stepMs = (stepMs - 250).coerceAtLeast(500); save(); showQuickSettings() },
+            Item(I18n.t("qs_longer"), cBlue) { prefs.edit().putLong("hold_$method", (holdMs() + 100).coerceAtMost(2500)).apply(); showQuickSettings() },
+            Item(I18n.t("qs_shorter"), cBlue) { prefs.edit().putLong("hold_$method", (holdMs() - 100).coerceAtLeast(150)).apply(); showQuickSettings() },
+            Item(I18n.t("qs_audio") + ": " + I18n.t(if (audio) "on" else "off"), cTeal) { audio = !audio; save(); showQuickSettings() },
+            Item(I18n.t("qs_theme"), cTeal) { dark = !dark; prefs.edit().putBoolean("dark", dark).putString("reopen", "quick").apply(); recreate() },
+            Item(I18n.t("qs_phone"), cPurple) { showPhoneControl() },
+            backItem { showMain() }
+        )
+        gridPage(I18n.t("cat_settings"), items.chunked(2), back = { showMain() })
+        status.text = info
+        screen = Screen.LIST
+    }
+
+    /** Explica o controle do celular e leva às configurações do Android. */
+    private fun showPhoneControl() {
+        val col = column()
+        val on = PhoneControlService.isEnabled(this)
+        col.addSpaced(tv(if (on) I18n.t("pc_on") else I18n.t("pc_off"), 20f, if (on) cLit else cWarn, true))
+        val c1 = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = box(panel, 12); setPadding(14.dp(), 12.dp(), 14.dp(), 12.dp()) }
+        c1.addView(tv(I18n.t("pc_body"), 16f))
+        col.addSpaced(c1)
+        val c2 = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = box(panel, 12); setPadding(14.dp(), 12.dp(), 14.dp(), 12.dp()) }
+        c2.addView(tv(I18n.t("pc_steps"), 16f))
+        col.addSpaced(c2)
+        col.addSpaced(bigButton(I18n.t("pc_open"), cLit) {
+            prefs.edit().putBoolean("pcConsent", true).apply()
+            try { startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)) } catch (e: Exception) {}
+        }, 16)
+        col.addSpaced(bigButton(I18n.t("pc_not_now"), cCard) { showMain() })
+        setPage(scroll(col), I18n.t("pc_title"))
+        screen = Screen.SETTINGS
+    }
+
+    private fun insertIntoApp() {
+        val text = typed.toString().trim()
+        val ok = PhoneControlService.instance?.insertText(text) == true
+        composeMode = false
+        if (ok) { typed.setLength(0); showMain(); moveTaskToBack(true) }
+        else status.text = I18n.t("pc_off")
+    }
+
+    // ================================================================
     // AJUSTES DO RESPONSÁVEL
     private fun halfRow(a: Button, b: Button): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -750,6 +903,10 @@ class MainActivity : AppCompatActivity() {
             prefs.edit().putBoolean("dark", dark).putBoolean("openSettings", true).apply()
             recreate()
         }, 16)
+        col.addSpaced(bigButton(I18n.t("qs_flash").replace("{v}", I18n.t(if (flash) "on" else "off")), cCard) {
+            flash = !flash; prefs.edit().putBoolean("flash", flash).apply(); showSettings()
+        })
+        col.addSpaced(bigButton(I18n.t("qs_phone"), cPurple) { showPhoneControl() })
         col.addSpaced(bigButton(I18n.t("set_audio").replace("{v}", I18n.t(if (audio) "on" else "off")), cCard) { audio = !audio; save(); showSettings() })
         col.addSpaced(bigButton(I18n.t("set_practice"), cTeal) { showPractice() })
         col.addSpaced(bigButton(I18n.t("set_lang") + "  ${I18n.region.flag}", cCard) { showRegion() })
@@ -846,6 +1003,7 @@ class MainActivity : AppCompatActivity() {
                     else -> item.color
                 }
                 v.background = box(color, 14)
+                v.setTextColor(if (color == cRowLit) Color.BLACK else Color.WHITE)
             }
         }
         if (rowMode && level == 1 && sr >= 0 && sc >= gridItems[sr].size) status.text = I18n.t("back")
@@ -888,7 +1046,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun sosTick(now: Long) {
         if (now > sosUntil) { stopSos(); return }
-        root.setBackgroundColor(if ((now / 400) % 2 == 0L) cRed else bg)
+        if (flash) root.setBackgroundColor(if ((now / 800) % 2 == 0L) cRed else bg) else root.setBackgroundColor(cRed)
         if (now - lastBeep > 1200) { lastBeep = now; alarmTone?.startTone(ToneGenerator.TONE_CDMA_EMERGENCY_RINGBACK, 1000) }
         if (now - lastSosSpeech > 6000) {
             lastSosSpeech = now
@@ -939,10 +1097,13 @@ class MainActivity : AppCompatActivity() {
             else {
                 val r = if (rightEye == Raw.EYE_A) s.eyeA else s.eyeB
                 val l = if (rightEye == Raw.EYE_A) s.eyeB else s.eyeA
-                ev.text = (if (r > 0.5f) "➖" else "👁️") + "   " + (if (l > 0.5f) "➖" else "👁️")
+                val tr = (if (rightEye == Raw.EYE_A) gestures.thrA else gestures.thrB) ?: 0.5f
+                val tl = (if (rightEye == Raw.EYE_A) gestures.thrB else gestures.thrA) ?: 0.5f
+                ev.text = (if (r > tr) "➖" else "👁️") + "   " + (if (l > tl) "➖" else "👁️")
             }
         }
         gestures.update(s, now)
+        if (screen == Screen.CALIB) calibSignals(s, now)
 
         val act = gestures.active(now)
         val h = holdMs().coerceAtLeast(150)
@@ -964,25 +1125,7 @@ class MainActivity : AppCompatActivity() {
             Screen.MAIN, Screen.LIST, Screen.KEYBOARD -> {}
             else -> return
         }
-        val hold = holdMs()
-        val action: String = when (method) {
-            Method.TOUCH -> null
-            Method.BLINK -> if (raw == Raw.BOTH && dur in hold..3000) "SEL" else null
-            Method.BROW -> if (raw == Raw.BROW && dur >= hold) "SEL" else null
-            Method.MOUTH -> if (raw == Raw.MOUTH && dur >= hold) "SEL" else null
-            Method.WINK -> when {
-                raw == rightEye && dur in hold..3000 -> "SEL"
-                raw == leftEye() && dur in 1200..4000 -> "BACK"
-                raw == leftEye() && dur >= hold -> "NEXT"
-                else -> null
-            }
-            Method.HEAD -> when {
-                raw == headRight && dur >= hold -> "SEL"
-                raw == headLeft() && dur >= 1200 -> "BACK"
-                raw == headLeft() && dur >= hold -> "NEXT"
-                else -> null
-            }
-        } ?: return
+        val action: String = Controls.action(prefs, raw, dur) ?: return
 
         if (sosActive) { if (action == "SEL") stopSos(); return }
         if (resting) {
@@ -1025,7 +1168,6 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         main.removeCallbacksAndMessages(null)
-        vision?.stop()
         tts?.shutdown()
         tone?.release()
         alarmTone?.release()

@@ -1,7 +1,5 @@
 package digital.maistempo.olharfala
-
 import java.util.Locale
-
 /** País/região: idioma, variação, número de emergência e lei de privacidade. */
 data class Region(
     val code: String,
@@ -11,7 +9,6 @@ data class Region(
     val emergency: String,
     val privacyKey: String
 )
-
 object I18n {
     val regions = listOf(
         Region("BR", "🇧🇷", "Brasil", "pt-BR", "192 (SAMU) • 193 (Bombeiros)", "priv_lgpd"),
@@ -25,21 +22,16 @@ object I18n {
         Region("GB", "🇬🇧", "United Kingdom", "en-GB", "999 • 112", "priv_ukgdpr"),
         Region("CA", "🇨🇦", "Canada", "en-US", "911", "priv_generic")
     )
-
     var region: Region = regions[0]
     var female = false
-
     val lang: String get() = region.variant.substring(0, 2)
-
     fun locale(): Locale = Locale(lang, region.code)
-
     private fun base(v: String) = when (v) {
         "pt-PT" -> "pt-BR"
         "es-419" -> "es-ES"
         "en-GB" -> "en-US"
         else -> v
     }
-
     /** Texto traduzido. {o|a} escolhe a forma masculina ou feminina. */
     fun t(key: String): String {
         val v = region.variant
@@ -47,10 +39,8 @@ object I18n {
         return gender(raw)
             .replace("{emergency}", region.emergency)
     }
-
     fun gender(s: String): String =
         Regex("\\{([^|{}]*)\\|([^|{}]*)\\}").replace(s) { if (female) it.groupValues[2] else it.groupValues[1] }
-
     // ---------------- frases por categoria ----------------
     val urgent = listOf("ph_noair", "ph_suction", "ph_callnurse", "ph_unwell", "ph_comequick")
     val body = listOf("ph_water", "ph_hungry", "ph_cold", "ph_hot", "ph_turn", "ph_pillow", "ph_toilet", "ph_change", "ph_itch", "ph_uncomfortable", "ph_medicine")
@@ -58,10 +48,44 @@ object I18n {
     val family = listOf("ph_love", "ph_afraid", "ph_sad", "ph_happy", "ph_seefamily", "ph_home", "ph_pray", "ph_miss")
     val routine = listOf("ph_lightoff", "ph_lighton", "ph_tvon", "ph_tvoff", "ph_sleep", "ph_alone", "ph_music", "ph_window")
     val bodyParts = listOf("bp_head", "bp_eyes", "bp_mouth", "bp_throat", "bp_chest", "bp_belly", "bp_back", "bp_arms", "bp_hands", "bp_legs", "bp_feet", "bp_other")
-
     private val tables: Map<String, Map<String, String>> = mapOf(
         // =====================================================================
         "pt-BR" to mapOf(
+            "disc_body" to "1. O QUE É\nO Olhar Fala é uma ferramenta de comunicação e acessibilidade. Ele ajuda quem tem dificuldade para falar ou para usar as mãos a escolher frases, escrever e usar o celular com movimentos do rosto.\n\n2. O QUE NÃO É\nNão é um dispositivo médico. Não diagnostica, não trata, não cura, não previne e não acompanha nenhuma condição de saúde. Não substitui médicos, enfermeiros, fonoaudiólogos, terapeutas ocupacionais ou outros profissionais.\n\n3. NÃO CONFIE SÓ NO APLICATIVO\nA câmera pode errar por causa da luz, da posição, de óculos ou do cansaço. Sempre confirme com a pessoa o que ela quis dizer, principalmente sobre dor, remédios e decisões importantes.\n\n4. SOCORRO\nO botão Socorro toca um alarme e fala em voz alta NESTE aparelho. Ele NÃO liga para nenhum serviço de emergência nem avisa ninguém à distância. Em emergência, ligue {emergency}.\n\n5. SAÚDE E CONFORTO\nUse com pausas. Se houver cansaço nos olhos, dor de cabeça, tontura ou desconforto, pare e procure um profissional. O alarme de Socorro pisca a tela; se a pessoa tiver sensibilidade a luzes piscando, desligue essa opção nos ajustes ou use com cuidado.\n\n6. CONTROLE DO CELULAR (OPCIONAL)\nSe for ligado, o Olhar Fala usa o recurso de Acessibilidade do Android para destacar os botões de outros aplicativos e tocar no que a pessoa escolher. Ele não lê nem guarda mensagens, senhas ou conteúdo das telas. Pode ser desligado a qualquer momento.\n\n7. PRIVACIDADE\nA câmera é usada apenas para perceber os movimentos, dentro do próprio aparelho. Nenhuma imagem, frase, texto ou conteúdo é gravado ou enviado. Não temos acesso a você nem ao que você escreve.\n\n8. RESPONSABILIDADE\nO uso deve ser acompanhado por um responsável. As configurações devem ser revisadas sempre que a condição da pessoa mudar.",
+            "disc_check" to "Li todos os avisos e concordo. Sou o responsável ou estou acompanhando a pessoa.",
+            "cat_settings" to "⚙️ Ajustes",
+            "qs_slower" to "🐢 Luz mais devagar",
+            "qs_faster" to "🐇 Luz mais rápida",
+            "qs_longer" to "⏱ Movimento mais longo",
+            "qs_shorter" to "⏱ Movimento mais curto",
+            "qs_theme" to "🌓 Claro / escuro",
+            "qs_audio" to "🔈 Ler opções em voz alta",
+            "qs_phone" to "📱 Controlar o celular",
+            "qs_flash" to "💡 Piscar a tela no Socorro: {v}",
+            "pc_title" to "📱 Controlar o celular",
+            "pc_body" to "Com este recurso, a luz do Olhar Fala passa pelos botões de QUALQUER aplicativo (WhatsApp, YouTube, ligações…) e o movimento escolhido toca no botão.\n\nO que o Olhar Fala faz com essa permissão:\n• Vê quais botões existem na tela, só para destacá-los e tocar no que a pessoa escolher.\n• Usa a câmera, só dentro do aparelho, para perceber os movimentos. Uma notificação fica visível enquanto ele está ativo.\n\nO que ele NÃO faz:\n• Não lê, não guarda e não envia mensagens, senhas ou o conteúdo das telas.\n• Não envia nada para a internet.\n\nAlguns aplicativos, como os de banco, bloqueiam esse controle para sua segurança.",
+            "pc_steps" to "PASSO A PASSO (o responsável faz uma vez):\n\n1. Toque em “Concordo e abrir as configurações”.\n2. Procure “Apps instalados” ou “Apps baixados” (o nome muda conforme o celular).\n3. Toque em “Olhar Fala — controlar o celular”.\n4. Ligue a chave e toque em “Permitir”.\n5. Volte para o Olhar Fala. Pronto!\n\nComo usar depois:\n• Uma etiqueta amarela no topo mostra onde a luz está.\n• A luz passa por: Comandos → Parte de cima → Meio → Parte de baixo.\n• Escolha a área e depois o botão, com o mesmo movimento de sempre.\n• Em “Comandos” estão: Voltar, Início, Rolar, Notificações, Olhar Fala, Socorro e Pausar.\n• Ao escolher um campo de texto, abre o teclado do Olhar Fala; depois escolha “📤 Colocar no app”.",
+            "pc_open" to "Concordo e abrir as configurações",
+            "pc_not_now" to "Agora não",
+            "pc_on" to "✅ O controle do celular está LIGADO",
+            "pc_off" to "O controle do celular está desligado",
+            "kb_insert" to "📤 Colocar no app",
+            "svc_paused" to "Pausado — faça o movimento para voltar",
+            "svc_noface" to "Rosto não encontrado",
+            "cmd_back" to "↩ Voltar",
+            "cmd_home" to "🏠 Início",
+            "cmd_down" to "⬇ Rolar",
+            "cmd_up" to "⬆ Rolar",
+            "cmd_notif" to "🔔 Avisos",
+            "cmd_app" to "👁 Olhar Fala",
+            "cmd_sos" to "🚨 Socorro",
+            "cmd_pause" to "⏸ Pausar",
+            "zone_cmd" to "Comandos",
+            "zone_top" to "Parte de cima",
+            "zone_mid" to "Meio",
+            "zone_bottom" to "Parte de baixo",
+            "notif_text" to "Usando a câmera só no aparelho para perceber os movimentos. Nada é gravado.",
+            "calib_eye" to "Olho: {v}",
             "choose_method_title" to "Como a pessoa vai controlar?",
             "choose_method_hint" to "O responsável escolhe. Na dúvida, comece por “Fechar os dois olhos”. Dá para trocar depois.",
             "calib_title" to "Teste rápido no aparelho",
@@ -94,12 +118,10 @@ object I18n {
             "app_name" to "Olhar Fala",
             "choose_region" to "Escolha o país e o idioma",
             "disc_title" to "⚠️ Antes de começar — leia com o responsável",
-            "disc_body" to "O Olhar Fala é uma ferramenta de comunicação e acessibilidade, feita para ajudar quem tem dificuldade para falar ou para usar as mãos.\n\n• Não é um dispositivo médico. Não diagnostica, não trata, não cura, não previne e não acompanha nenhuma condição de saúde. Não substitui médicos, enfermeiros, fonoaudiólogos ou terapeutas.\n\n• Não confie só no aplicativo. A câmera pode errar por causa da luz, da posição ou do cansaço. Sempre confirme com a pessoa o que ela quis dizer.\n\n• O botão Socorro só toca um alarme neste aparelho. Ele NÃO liga para nenhum serviço. Em emergência, ligue {emergency}.\n\n• Respeite o ritmo da pessoa e faça pausas. Se houver desconforto, pare e procure um profissional.\n\n• Privacidade: a câmera é usada apenas para perceber os movimentos, dentro do próprio aparelho. Nenhuma imagem é gravada ou enviada.",
             "priv_lgpd" to "Os dados ficam só neste aparelho, de acordo com a LGPD (Lei nº 13.709/2018).",
             "priv_rgpd" to "Os dados ficam só neste aparelho, de acordo com o RGPD.",
             "priv_ukgdpr" to "Os dados ficam só neste aparelho, de acordo com o UK GDPR.",
             "priv_generic" to "Os dados ficam só neste aparelho, de acordo com as leis de proteção de dados do seu país.",
-            "disc_check" to "Li e entendi. Sou o responsável ou estou acompanhando a pessoa.",
             "continue" to "Continuar",
             "profile_title" to "Sobre quem vai usar",
             "name_hint" to "Nome ou apelido (opcional)",
@@ -261,9 +283,15 @@ object I18n {
         ),
         // =====================================================================
         "pt-PT" to mapOf(
+            "disc_body" to "1. O QUE É\nO Olhar Fala é uma ferramenta de comunicação e acessibilidade. Ajuda quem tem dificuldade em falar ou em usar as mãos a escolher frases, escrever e usar o telemóvel com movimentos do rosto.\n\n2. O QUE NÃO É\nNão é um dispositivo médico. Não diagnostica, não trata, não cura, não previne e não acompanha nenhuma condição de saúde. Não substitui médicos, enfermeiros, terapeutas da fala, terapeutas ocupacionais ou outros profissionais.\n\n3. NÃO CONFIE APENAS NA APLICAÇÃO\nA câmara pode errar por causa da luz, da posição, de óculos ou do cansaço. Confirme sempre com a pessoa o que ela quis dizer, sobretudo sobre dores, medicamentos e decisões importantes.\n\n4. SOCORRO\nO botão Socorro toca um alarme e fala em voz alta NESTE aparelho. NÃO liga para nenhum serviço de emergência nem avisa ninguém à distância. Em caso de emergência, ligue {emergency}.\n\n5. SAÚDE E CONFORTO\nUse com pausas. Se houver cansaço nos olhos, dores de cabeça, tonturas ou desconforto, pare e procure um profissional. O alarme de Socorro faz o ecrã piscar; se a pessoa for sensível a luzes intermitentes, desligue essa opção nas definições ou use com cuidado.\n\n6. CONTROLO DO TELEMÓVEL (OPCIONAL)\nSe for ligado, o Olhar Fala usa a Acessibilidade do Android para destacar os botões de outras aplicações e tocar no que a pessoa escolher. Não lê nem guarda mensagens, palavras-passe ou conteúdo dos ecrãs. Pode ser desligado a qualquer momento.\n\n7. PRIVACIDADE\nA câmara é usada apenas para perceber os movimentos, dentro do próprio aparelho. Nenhuma imagem, frase, texto ou conteúdo é gravado ou enviado. Não temos acesso a si nem ao que escreve.\n\n8. RESPONSABILIDADE\nA utilização deve ser acompanhada por um responsável. As definições devem ser revistas sempre que a condição da pessoa mudar.",
+            "qs_phone" to "📱 Controlar o telemóvel",
+            "pc_title" to "📱 Controlar o telemóvel",
+            "pc_on" to "✅ O controlo do telemóvel está LIGADO",
+            "pc_off" to "O controlo do telemóvel está desligado",
+            "kb_insert" to "📤 Colocar na aplicação",
+            "qs_flash" to "💡 Piscar o ecrã no Socorro: {v}",
             "tut_touch" to "Toque diretamente no botão que quer dizer. O telemóvel fala em voz alta.",
             "pos_bright" to "☀️ Luz demasiado forte: evite sol ou candeeiro direto no rosto ou atrás da pessoa",
-            "disc_body" to "O Olhar Fala é uma ferramenta de comunicação e acessibilidade, feita para ajudar quem tem dificuldade em falar ou em usar as mãos.\n\n• Não é um dispositivo médico. Não diagnostica, não trata, não cura, não previne e não acompanha nenhuma condição de saúde. Não substitui médicos, enfermeiros, terapeutas da fala ou outros terapeutas.\n\n• Não confie apenas na aplicação. A câmara pode errar por causa da luz, da posição ou do cansaço. Confirme sempre com a pessoa o que ela quis dizer.\n\n• O botão Socorro só toca um alarme neste aparelho. NÃO liga para nenhum serviço. Em caso de emergência, ligue {emergency}.\n\n• Respeite o ritmo da pessoa e faça pausas. Se houver desconforto, pare e procure um profissional.\n\n• Privacidade: a câmara é usada apenas para perceber os movimentos, dentro do próprio aparelho. Nenhuma imagem é gravada ou enviada.",
             "pos_title" to "Vamos ajustar a posição do telemóvel",
             "pos_tip" to "Telemóvel ao alto, apoiado, a 40–50 cm do rosto, com luz de frente.",
             "pos_closer" to "↕ Aproxime um pouco o telemóvel",
@@ -298,6 +326,41 @@ object I18n {
         ),
         // =====================================================================
         "es-ES" to mapOf(
+            "disc_body" to "1. QUÉ ES\nOlhar Fala es una herramienta de comunicación y accesibilidad. Ayuda a quien tiene dificultad para hablar o usar las manos a elegir frases, escribir y usar el móvil con movimientos de la cara.\n\n2. QUÉ NO ES\nNo es un producto sanitario. No diagnostica, no trata, no cura, no previene ni hace seguimiento de ninguna condición de salud. No sustituye a médicos, enfermeros, logopedas, terapeutas ocupacionales ni otros profesionales.\n\n3. NO CONFÍE SOLO EN LA APLICACIÓN\nLa cámara puede equivocarse por la luz, la posición, las gafas o el cansancio. Confirme siempre con la persona lo que quiso decir, sobre todo sobre dolor, medicamentos y decisiones importantes.\n\n4. SOCORRO\nEl botón Socorro hace sonar una alarma y habla en voz alta EN ESTE dispositivo. NO llama a ningún servicio de emergencias ni avisa a nadie a distancia. En una emergencia, llame al {emergency}.\n\n5. SALUD Y COMODIDAD\nÚselo con pausas. Si hay cansancio en los ojos, dolor de cabeza, mareo o molestias, pare y consulte a un profesional. La alarma de Socorro hace parpadear la pantalla; si la persona es sensible a las luces intermitentes, desactive esa opción en los ajustes o úsela con cuidado.\n\n6. CONTROL DEL MÓVIL (OPCIONAL)\nSi se activa, Olhar Fala usa la Accesibilidad de Android para destacar los botones de otras aplicaciones y pulsar lo que la persona elija. No lee ni guarda mensajes, contraseñas ni el contenido de las pantallas. Se puede desactivar en cualquier momento.\n\n7. PRIVACIDAD\nLa cámara se usa solo para percibir los movimientos, dentro del propio dispositivo. No se graba ni se envía ninguna imagen, frase, texto ni contenido. No tenemos acceso a usted ni a lo que escribe.\n\n8. RESPONSABILIDAD\nEl uso debe estar acompañado por una persona responsable. Los ajustes deben revisarse siempre que cambie la condición de la persona.",
+            "disc_check" to "He leído todos los avisos y estoy de acuerdo. Soy la persona responsable o estoy acompañando a la persona.",
+            "cat_settings" to "⚙️ Ajustes",
+            "qs_slower" to "🐢 Luz más lenta",
+            "qs_faster" to "🐇 Luz más rápida",
+            "qs_longer" to "⏱ Movimiento más largo",
+            "qs_shorter" to "⏱ Movimiento más corto",
+            "qs_theme" to "🌓 Claro / oscuro",
+            "qs_audio" to "🔈 Leer opciones en voz alta",
+            "qs_phone" to "📱 Controlar el móvil",
+            "qs_flash" to "💡 Parpadeo de pantalla en Socorro: {v}",
+            "pc_title" to "📱 Controlar el móvil",
+            "pc_body" to "Con este recurso, la luz de Olhar Fala pasa por los botones de CUALQUIER aplicación (WhatsApp, YouTube, llamadas…) y el movimiento elegido pulsa el botón.\n\nLo que hace Olhar Fala con este permiso:\n• Ve qué botones hay en la pantalla, solo para destacarlos y pulsar lo que la persona elija.\n• Usa la cámara, solo dentro del dispositivo, para percibir los movimientos. Una notificación queda visible mientras está activo.\n\nLo que NO hace:\n• No lee, no guarda ni envía mensajes, contraseñas ni el contenido de las pantallas.\n• No envía nada a internet.\n\nAlgunas aplicaciones, como las de bancos, bloquean este control por seguridad.",
+            "pc_steps" to "PASO A PASO (lo hace la persona responsable una vez):\n\n1. Toque “Acepto y abrir los ajustes”.\n2. Busque “Aplicaciones instaladas” o “Aplicaciones descargadas” (el nombre cambia según el teléfono).\n3. Toque “Olhar Fala — controlar el teléfono”.\n4. Active el interruptor y toque “Permitir”.\n5. Vuelva a Olhar Fala. ¡Listo!\n\nCómo usarlo después:\n• Una etiqueta amarilla arriba muestra dónde está la luz.\n• La luz pasa por: Comandos → Parte de arriba → Centro → Parte de abajo.\n• Elija la zona y luego el botón, con el mismo movimiento de siempre.\n• En “Comandos” están: Volver, Inicio, Desplazar, Notificaciones, Olhar Fala, Socorro y Pausar.\n• Al elegir un campo de texto se abre el teclado de Olhar Fala; luego elija “📤 Poner en la app”.",
+            "pc_open" to "Acepto y abrir los ajustes",
+            "pc_not_now" to "Ahora no",
+            "pc_on" to "✅ El control del móvil está ACTIVADO",
+            "pc_off" to "El control del móvil está desactivado",
+            "kb_insert" to "📤 Poner en la app",
+            "svc_paused" to "En pausa — haga el movimiento para volver",
+            "svc_noface" to "Cara no encontrada",
+            "cmd_back" to "↩ Volver",
+            "cmd_home" to "🏠 Inicio",
+            "cmd_down" to "⬇ Bajar",
+            "cmd_up" to "⬆ Subir",
+            "cmd_notif" to "🔔 Avisos",
+            "cmd_app" to "👁 Olhar Fala",
+            "cmd_sos" to "🚨 Socorro",
+            "cmd_pause" to "⏸ Pausar",
+            "zone_cmd" to "Comandos",
+            "zone_top" to "Parte de arriba",
+            "zone_mid" to "Centro",
+            "zone_bottom" to "Parte de abajo",
+            "notif_text" to "Usando la cámara solo en el dispositivo para percibir los movimientos. No se graba nada.",
+            "calib_eye" to "Ojo: {v}",
             "choose_method_title" to "¿Cómo va a controlar la persona?",
             "choose_method_hint" to "Elige la persona responsable. Si tiene dudas, empiece por “Cerrar los dos ojos”. Se puede cambiar después.",
             "calib_title" to "Prueba rápida en el dispositivo",
@@ -330,12 +393,10 @@ object I18n {
             "app_name" to "Olhar Fala",
             "choose_region" to "Elija el país y el idioma",
             "disc_title" to "⚠️ Antes de empezar — léalo con la persona responsable",
-            "disc_body" to "Olhar Fala es una herramienta de comunicación y accesibilidad, creada para ayudar a quien tiene dificultad para hablar o para usar las manos.\n\n• No es un producto sanitario. No diagnostica, no trata, no cura, no previene ni hace seguimiento de ninguna condición de salud. No sustituye a médicos, enfermeros, logopedas ni terapeutas.\n\n• No confíe solo en la aplicación. La cámara puede equivocarse por la luz, la posición o el cansancio. Confirme siempre con la persona lo que quiso decir.\n\n• El botón Socorro solo hace sonar una alarma en este dispositivo. NO llama a ningún servicio. En una emergencia, llame al {emergency}.\n\n• Respete el ritmo de la persona y haga pausas. Si hay molestias, pare y consulte a un profesional.\n\n• Privacidad: la cámara se usa solo para percibir los movimientos, dentro del propio dispositivo. No se graba ni se envía ninguna imagen.",
             "priv_lgpd" to "Los datos se quedan solo en este dispositivo, de acuerdo con la LGPD.",
             "priv_rgpd" to "Los datos se quedan solo en este dispositivo, de acuerdo con el RGPD.",
             "priv_ukgdpr" to "Los datos se quedan solo en este dispositivo, de acuerdo con el UK GDPR.",
             "priv_generic" to "Los datos se quedan solo en este dispositivo, de acuerdo con las leyes de protección de datos de su país.",
-            "disc_check" to "Lo he leído y entendido. Soy la persona responsable o estoy acompañando a la persona.",
             "continue" to "Continuar",
             "profile_title" to "Sobre quien lo va a usar",
             "name_hint" to "Nombre o apodo (opcional)",
@@ -494,7 +555,11 @@ object I18n {
         ),
         // =====================================================================
         "es-419" to mapOf(
-            "disc_body" to "Olhar Fala es una herramienta de comunicación y accesibilidad, creada para ayudar a quien tiene dificultad para hablar o para usar las manos.\n\n• No es un dispositivo médico. No diagnostica, no trata, no cura, no previene ni monitorea ninguna condición de salud. No reemplaza a médicos, enfermeros, fonoaudiólogos ni terapeutas.\n\n• No confíe solo en la aplicación. La cámara puede equivocarse por la luz, la posición o el cansancio. Confirme siempre con la persona lo que quiso decir.\n\n• El botón Socorro solo hace sonar una alarma en este celular. NO llama a ningún servicio. En una emergencia, llame al {emergency}.\n\n• Respete el ritmo de la persona y tome pausas. Si hay molestias, pare y consulte a un profesional.\n\n• Privacidad: la cámara se usa solo para percibir los movimientos, dentro del propio celular. No se graba ni se envía ninguna imagen.",
+            "disc_body" to "1. QUÉ ES\nOlhar Fala es una herramienta de comunicación y accesibilidad. Ayuda a quien tiene dificultad para hablar o usar las manos a elegir frases, escribir y usar el celular con movimientos de la cara.\n\n2. QUÉ NO ES\nNo es un dispositivo médico. No diagnostica, no trata, no cura, no previene ni monitorea ninguna condición de salud. No reemplaza a médicos, enfermeros, fonoaudiólogos, terapeutas ocupacionales ni otros profesionales.\n\n3. NO CONFÍE SOLO EN LA APLICACIÓN\nLa cámara puede equivocarse por la luz, la posición, los lentes o el cansancio. Confirme siempre con la persona lo que quiso decir, sobre todo sobre dolor, medicamentos y decisiones importantes.\n\n4. SOCORRO\nEl botón Socorro hace sonar una alarma y habla en voz alta EN ESTE celular. NO llama a ningún servicio de emergencias ni avisa a nadie a distancia. En una emergencia, llame al {emergency}.\n\n5. SALUD Y COMODIDAD\nÚselo con pausas. Si hay cansancio en los ojos, dolor de cabeza, mareo o molestias, pare y consulte a un profesional. La alarma de Socorro hace parpadear la pantalla; si la persona es sensible a las luces intermitentes, desactive esa opción en los ajustes o úsela con cuidado.\n\n6. CONTROL DEL CELULAR (OPCIONAL)\nSi se activa, Olhar Fala usa la Accesibilidad de Android para destacar los botones de otras aplicaciones y tocar lo que la persona elija. No lee ni guarda mensajes, contraseñas ni el contenido de las pantallas. Se puede desactivar en cualquier momento.\n\n7. PRIVACIDAD\nLa cámara se usa solo para percibir los movimientos, dentro del propio celular. No se graba ni se envía ninguna imagen, frase, texto ni contenido. No tenemos acceso a usted ni a lo que escribe.\n\n8. RESPONSABILIDAD\nEl uso debe estar acompañado por una persona responsable. Los ajustes deben revisarse siempre que cambie la condición de la persona.",
+            "qs_phone" to "📱 Controlar el celular",
+            "pc_title" to "📱 Controlar el celular",
+            "pc_on" to "✅ El control del celular está ACTIVADO",
+            "pc_off" to "El control del celular está desactivado",
             "pos_title" to "Vamos a ajustar la posición del celular",
             "pos_tip" to "Celular en vertical, apoyado, a 40–50 cm de la cara, con luz de frente.",
             "pos_closer" to "↕ Acerque un poco el celular",
@@ -515,6 +580,41 @@ object I18n {
         ),
         // =====================================================================
         "en-US" to mapOf(
+            "disc_body" to "1. WHAT IT IS\nOlhar Fala is a communication and accessibility tool. It helps people who find it hard to speak or to use their hands to choose phrases, write and use the phone with face movements.\n\n2. WHAT IT IS NOT\nIt is not a medical device. It does not diagnose, treat, cure, prevent or monitor any health condition. It does not replace doctors, nurses, speech-language therapists, occupational therapists or other professionals.\n\n3. DO NOT RELY ON THE APP ALONE\nThe camera can make mistakes because of light, position, glasses or tiredness. Always check with the person what they meant, especially about pain, medicines and important decisions.\n\n4. HELP BUTTON\nThe Help button sounds an alarm and speaks out loud ON THIS DEVICE. It does NOT call any emergency service or alert anyone remotely. In an emergency, call {emergency}.\n\n5. HEALTH AND COMFORT\nTake breaks. If there is eye strain, headache, dizziness or discomfort, stop and talk to a professional. The Help alarm makes the screen flash; if the person is sensitive to flashing lights, turn this off in settings or use it with care.\n\n6. PHONE CONTROL (OPTIONAL)\nIf turned on, Olhar Fala uses Android Accessibility to highlight the buttons of other apps and tap what the person chooses. It does not read or store messages, passwords or screen content. It can be turned off at any time.\n\n7. PRIVACY\nThe camera is used only to notice movements, on this device. No images, phrases, text or content are recorded or sent. We have no access to you or to what you write.\n\n8. RESPONSIBILITY\nUse should be supervised by a caregiver. Settings should be reviewed whenever the person's condition changes.",
+            "disc_check" to "I have read all the notices and I agree. I am the caregiver or I am with the person.",
+            "cat_settings" to "⚙️ Settings",
+            "qs_slower" to "🐢 Slower light",
+            "qs_faster" to "🐇 Faster light",
+            "qs_longer" to "⏱ Longer movement",
+            "qs_shorter" to "⏱ Shorter movement",
+            "qs_theme" to "🌓 Light / dark",
+            "qs_audio" to "🔈 Read options aloud",
+            "qs_phone" to "📱 Control the phone",
+            "qs_flash" to "💡 Flash screen on Help: {v}",
+            "pc_title" to "📱 Control the phone",
+            "pc_body" to "With this feature, the Olhar Fala light moves over the buttons of ANY app (WhatsApp, YouTube, calls…) and the chosen movement taps the button.\n\nWhat Olhar Fala does with this permission:\n• It sees which buttons are on the screen, only to highlight them and tap what the person chooses.\n• It uses the camera, only on the device, to notice movements. A notification stays visible while it is on.\n\nWhat it does NOT do:\n• It does not read, store or send messages, passwords or screen content.\n• It does not send anything to the internet.\n\nSome apps, such as banking apps, block this control for safety.",
+            "pc_steps" to "STEP BY STEP (the caregiver does this once):\n\n1. Tap “I agree, open settings”.\n2. Look for “Installed apps” or “Downloaded apps” (the name varies by phone).\n3. Tap “Olhar Fala — control the phone”.\n4. Turn the switch on and tap “Allow”.\n5. Go back to Olhar Fala. Done!\n\nHow to use it afterwards:\n• A yellow tag at the top shows where the light is.\n• The light moves through: Commands → Top → Middle → Bottom.\n• Choose the area, then the button, with the usual movement.\n• “Commands” has: Back, Home, Scroll, Notifications, Olhar Fala, Help and Pause.\n• Choosing a text field opens the Olhar Fala keyboard; then choose “📤 Put in app”.",
+            "pc_open" to "I agree, open settings",
+            "pc_not_now" to "Not now",
+            "pc_on" to "✅ Phone control is ON",
+            "pc_off" to "Phone control is off",
+            "kb_insert" to "📤 Put in app",
+            "svc_paused" to "Paused — make the movement to resume",
+            "svc_noface" to "Face not found",
+            "cmd_back" to "↩ Back",
+            "cmd_home" to "🏠 Home",
+            "cmd_down" to "⬇ Scroll",
+            "cmd_up" to "⬆ Scroll",
+            "cmd_notif" to "🔔 Alerts",
+            "cmd_app" to "👁 Olhar Fala",
+            "cmd_sos" to "🚨 Help",
+            "cmd_pause" to "⏸ Pause",
+            "zone_cmd" to "Commands",
+            "zone_top" to "Top",
+            "zone_mid" to "Middle",
+            "zone_bottom" to "Bottom",
+            "notif_text" to "Using the camera only on this device to notice movements. Nothing is recorded.",
+            "calib_eye" to "Eye: {v}",
             "choose_method_title" to "How will the person control it?",
             "choose_method_hint" to "The caregiver chooses. If unsure, start with “Close both eyes”. You can change it later.",
             "calib_title" to "Quick test on this device",
@@ -547,12 +647,10 @@ object I18n {
             "app_name" to "Olhar Fala",
             "choose_region" to "Choose your country and language",
             "disc_title" to "⚠️ Before you start — please read with the caregiver",
-            "disc_body" to "Olhar Fala is a communication and accessibility tool, made to help people who find it hard to speak or to use their hands.\n\n• It is not a medical device. It does not diagnose, treat, cure, prevent or monitor any health condition. It does not replace doctors, nurses, speech-language therapists or other therapists.\n\n• Do not rely on the app alone. The camera can make mistakes because of light, position or tiredness. Always check with the person what they meant.\n\n• The Help button only sounds an alarm on this device. It does NOT call any service. In an emergency, call {emergency}.\n\n• Respect the person's pace and take breaks. If there is any discomfort, stop and talk to a professional.\n\n• Privacy: the camera is used only to notice movements, on this device. No images are recorded or sent.",
             "priv_lgpd" to "Data stays only on this device, in line with Brazil's LGPD.",
             "priv_rgpd" to "Data stays only on this device, in line with the GDPR.",
             "priv_ukgdpr" to "Data stays only on this device, in line with the UK GDPR.",
             "priv_generic" to "Data stays only on this device, in line with the data protection laws of your country.",
-            "disc_check" to "I have read and understood this. I am the caregiver or I am with the person.",
             "continue" to "Continue",
             "profile_title" to "About the person who will use it",
             "name_hint" to "Name or nickname (optional)",
@@ -708,7 +806,7 @@ object I18n {
         ),
         // =====================================================================
         "en-GB" to mapOf(
-            "disc_body" to "Olhar Fala is a communication and accessibility tool, made to help people who find it hard to speak or to use their hands.\n\n• It is not a medical device. It does not diagnose, treat, cure, prevent or monitor any health condition. It does not replace doctors, nurses, speech and language therapists or other therapists.\n\n• Do not rely on the app alone. The camera can make mistakes because of light, position or tiredness. Always check with the person what they meant.\n\n• The Help button only sounds an alarm on this device. It does NOT call any service. In an emergency, call {emergency}.\n\n• Respect the person's pace and take breaks. If there is any discomfort, stop and speak to a professional.\n\n• Privacy: the camera is used only to notice movements, on this device. No images are recorded or sent.",
+            "disc_body" to "1. WHAT IT IS\nOlhar Fala is a communication and accessibility tool. It helps people who find it hard to speak or to use their hands to choose phrases, write and use the phone with face movements.\n\n2. WHAT IT IS NOT\nIt is not a medical device. It does not diagnose, treat, cure, prevent or monitor any health condition. It does not replace doctors, nurses, speech and language therapists, occupational therapists or other professionals.\n\n3. DO NOT RELY ON THE APP ALONE\nThe camera can make mistakes because of light, position, glasses or tiredness. Always check with the person what they meant, especially about pain, medicines and important decisions.\n\n4. HELP BUTTON\nThe Help button sounds an alarm and speaks out loud ON THIS DEVICE. It does NOT call any emergency service or alert anyone remotely. In an emergency, call {emergency}.\n\n5. HEALTH AND COMFORT\nTake breaks. If there is eye strain, headache, dizziness or discomfort, stop and speak to a professional. The Help alarm makes the screen flash; if the person is sensitive to flashing lights, turn this off in settings or use it with care.\n\n6. PHONE CONTROL (OPTIONAL)\nIf turned on, Olhar Fala uses Android Accessibility to highlight the buttons of other apps and tap what the person chooses. It does not read or store messages, passwords or screen content. It can be turned off at any time.\n\n7. PRIVACY\nThe camera is used only to notice movements, on this device. No images, phrases, text or content are recorded or sent. We have no access to you or to what you write.\n\n8. RESPONSIBILITY\nUse should be supervised by a caregiver. Settings should be reviewed whenever the person's condition changes.",
             "pos_tip" to "Phone upright, supported, 40–50 cm from the face, with light in front.",
             "pos_center" to "↔ Centre the face in the camera",
             "ph_toilet" to "I need the toilet",

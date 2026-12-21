@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Olhar Fala</string>
+    <string name="acc_label">Olhar Fala — controlar o celular</string>
+    <string name="acc_summary">Controle o celular com piscadas e movimentos do rosto.</string>
+    <string name="acc_desc">O Olhar Fala usa este recurso de acessibilidade para que pessoas que não conseguem tocar na tela possam usar outros aplicativos com piscadas ou movimentos do rosto. Ele lê os botões da tela atual apenas para destacá-los e tocar no que a pessoa escolher. A câmera é processada somente no aparelho; nenhuma imagem, texto ou conteúdo da tela é gravado ou enviado.</string>
+</resources>

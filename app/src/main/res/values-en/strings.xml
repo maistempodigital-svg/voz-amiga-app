@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="acc_label">Olhar Fala — control the phone</string>
+    <string name="acc_summary">Control the phone with blinks and face movements.</string>
+    <string name="acc_desc">Olhar Fala uses this accessibility feature so that people who cannot touch the screen can use other apps with blinks or face movements. It reads the buttons on the current screen only to highlight them and tap what the person chooses. The camera is processed only on the device; no images, text or screen content are recorded or sent.</string>
+</resources>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="acc_label">Olhar Fala — controlar el teléfono</string>
+    <string name="acc_summary">Controle el teléfono con parpadeos y movimientos de la cara.</string>
+    <string name="acc_desc">Olhar Fala usa este recurso de accesibilidad para que las personas que no pueden tocar la pantalla puedan usar otras aplicaciones con parpadeos o movimientos de la cara. Lee los botones de la pantalla actual solo para destacarlos y pulsar lo que la persona elija. La cámara se procesa solo en el dispositivo; no se graba ni se envía ninguna imagen, texto ni contenido de la pantalla.</string>
+</resources>

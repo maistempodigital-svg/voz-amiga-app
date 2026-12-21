@@ -13,6 +13,9 @@ class Gestures(private val onEvent: (Raw, Long) -> Unit) {
     private var jawBase = 0.05f
     private var yawBase = Float.NaN
     var yawThr = 0.12f
+    /** Limites próprios de cada olho, medidos na calibração (null = automático). */
+    var thrA: Float? = null
+    var thrB: Float? = null
 
     private var eyeState: Raw? = null
     private var eyeStart = 0L
@@ -47,13 +50,17 @@ class Gestures(private val onEvent: (Raw, Long) -> Unit) {
         if (!s.face) { reset(); return }
 
         // ---- olhos ----
-        val thrE = (eyeBase + 0.3f).coerceIn(0.45f, 0.75f)
+        val auto = (eyeBase + 0.3f).coerceIn(0.45f, 0.75f)
+        val tA = thrA ?: auto
+        val tB = thrB ?: auto
         val a = s.eyeA
         val b = s.eyeB
+        val closedA = a > tA
+        val closedB = b > tB
         val eye: Raw? = when {
-            a > thrE && b > thrE -> Raw.BOTH
-            a > thrE * 0.9f && a - b > 0.25f -> Raw.EYE_A
-            b > thrE * 0.9f && b - a > 0.25f -> Raw.EYE_B
+            closedA && closedB -> Raw.BOTH
+            closedA && b < tB * 0.85f -> Raw.EYE_A
+            closedB && a < tA * 0.85f -> Raw.EYE_B
             else -> null
         }
         if (eye != eyeState) {
