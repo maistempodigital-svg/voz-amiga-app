@@ -22,6 +22,11 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+    flavorDimensions += "versao"
+    productFlavors {
+        create("completo") { dimension = "versao" }
+        create("basico") { dimension = "versao"; applicationIdSuffix = ".basico" }
+    }
     androidResources {
         noCompress += listOf("task")
     }
