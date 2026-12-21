@@ -19,6 +19,7 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.camera.core.CameraSelector
@@ -37,6 +38,9 @@ import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
 
 data class Token(val value: String, val show: String, val weight: Double)
 
@@ -66,19 +70,27 @@ class MainActivity : AppCompatActivity() {
     private val typed = StringBuilder()
 
     // ---------- olhar ----------
+    // Dois sinais: 0 = posição da íris dentro do olho, 1 = "blendshapes" do MediaPipe.
+    // Na calibração o app mede os dois e fica com o que separa melhor esquerda e direita.
     private enum class Phase { CAL_CENTER, CAL_LEFT, CAL_RIGHT, TYPING }
 
+    private val nSig = 2
     private var phase = Phase.CAL_CENTER
     private var phaseStart = 0L
-    private val samples = ArrayList<Float>()
+    private var phaseSeen = 0L          // tempo com rosto visível nesta etapa
+    private var lastFrame = 0L
+    private val calSamples = Array(3) { ArrayList<FloatArray>() }
+    private val smooth = FloatArray(nSig) { Float.NaN }
+
+    private var sig = 0
     private var cCenter = 0f
     private var cLeft = 0f
     private var cRight = 0f
-    private var smoothH = Float.NaN
 
-    private val sensitivity = 0.5f
-    private val dwellMs = 700L
+    private var sensitivity = 0.5f
+    private val dwellMs = 800L
     private val longBlinkMs = 1200L
+    private val phaseMs = 3500L
 
     private var armed = false
     private var centerSince = 0L
@@ -92,6 +104,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var preview: PreviewView
     private lateinit var status: TextView
     private lateinit var typedView: TextView
+    private lateinit var dirView: TextView
+    private lateinit var sensView: TextView
     private lateinit var bar: GazeBar
     private lateinit var leftPanel: PanelView
     private lateinit var rightPanel: PanelView
@@ -128,78 +142,113 @@ class MainActivity : AppCompatActivity() {
 
     private fun Int.dp(): Int = (this * resources.displayMetrics.density).toInt()
 
+    // Tela deitada: grupo da ESQUERDA | meio (texto, câmera, botões) | grupo da DIREITA
     private fun buildUi() {
         val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+            orientation = LinearLayout.HORIZONTAL
             setBackgroundColor(Color.parseColor("#0B1220"))
-            setPadding(10.dp(), 10.dp(), 10.dp(), 10.dp())
+            setPadding(4.dp(), 4.dp(), 4.dp(), 4.dp())
         }
 
-        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        preview = PreviewView(this).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
-        top.addView(preview, LinearLayout.LayoutParams(96.dp(), 128.dp()))
-        val col = LinearLayout(this).apply {
+        leftPanel = PanelView(this).apply { setOnClickListener { if (phase == Phase.TYPING) choose(-1) } }
+        rightPanel = PanelView(this).apply { setOnClickListener { if (phase == Phase.TYPING) choose(1) } }
+
+        val scroll = ScrollView(this)
+        val mid = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(12.dp(), 0, 0, 0)
+            setPadding(6.dp(), 0, 6.dp(), 0)
         }
-        col.addView(TextView(this).apply {
-            text = "Olhar Fala • beta"
-            setTextColor(Color.parseColor("#22C55E"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-        })
+        scroll.addView(mid)
+
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        preview = PreviewView(this).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
+        top.addView(preview, LinearLayout.LayoutParams(96.dp(), 72.dp()))
         status = TextView(this).apply {
             text = "Abrindo a câmera…"
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setPadding(8.dp(), 0, 0, 0)
         }
-        col.addView(status)
-        top.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        root.addView(top)
+        top.addView(status, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        mid.addView(top)
 
         typedView = TextView(this).apply {
             setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 28f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
             setBackgroundColor(Color.parseColor("#111827"))
-            setPadding(14.dp(), 10.dp(), 14.dp(), 10.dp())
-            minHeight = 70.dp()
-            hint = "O que você escrever com os olhos aparece aqui"
+            setPadding(10.dp(), 6.dp(), 10.dp(), 6.dp())
+            minHeight = 52.dp()
+            hint = "Sua frase aparece aqui"
             setHintTextColor(Color.parseColor("#6B7280"))
         }
-        root.addView(typedView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            topMargin = 10.dp()
+        mid.addView(typedView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = 6.dp()
         })
+
+        dirView = TextView(this).apply {
+            text = "—"
+            setTextColor(Color.parseColor("#9CA3AF"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+            gravity = Gravity.CENTER
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+        mid.addView(dirView)
 
         bar = GazeBar(this)
-        root.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 40.dp()))
+        mid.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 34.dp()))
 
-        val panels = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        leftPanel = PanelView(this).apply { setOnClickListener { if (phase == Phase.TYPING) choose(-1) } }
-        rightPanel = PanelView(this).apply { setOnClickListener { if (phase == Phase.TYPING) choose(1) } }
-        panels.addView(leftPanel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-        panels.addView(rightPanel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-        root.addView(panels, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-
-        root.addView(TextView(this).apply {
-            text = "Olhe bem para o lado e segure • Feche os olhos 1 segundo = voltar"
+        mid.addView(TextView(this).apply {
+            text = "Olhe para o lado e segure • Feche os olhos 1 s = voltar"
             setTextColor(Color.parseColor("#9CA3AF"))
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             gravity = Gravity.CENTER
-            setPadding(0, 6.dp(), 0, 6.dp())
         })
 
-        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         fun btn(label: String, action: () -> Unit) = Button(this).apply {
             text = label
             isAllCaps = false
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setOnClickListener { action() }
         }
-        buttons.addView(btn("Calibrar de novo") { startCalibration() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        buttons.addView(btn("Voltar") { goBack() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        buttons.addView(btn("Falar") { speakTyped() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        root.addView(buttons)
+        val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row1.addView(btn("Calibrar") { startCalibration() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row1.addView(btn("Voltar") { goBack() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row1.addView(btn("Falar") { speakTyped() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        mid.addView(row1)
 
+        val row2 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        sensView = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            gravity = Gravity.CENTER
+        }
+        row2.addView(btn("− fácil") { changeSens(-0.1f) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row2.addView(sensView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f))
+        row2.addView(btn("+ firme") { changeSens(0.1f) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        mid.addView(row2)
+        updateSensText()
+
+        root.addView(leftPanel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+        root.addView(scroll, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.25f))
+        root.addView(rightPanel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         setContentView(root)
+    }
+
+    private fun changeSens(d: Float) {
+        sensitivity = (sensitivity + d).coerceIn(0.2f, 0.9f)
+        bar.threshold = sensitivity
+        bar.invalidate()
+        updateSensText()
+    }
+
+    private fun updateSensText() {
+        sensView.text = "Olhar até: ${(sensitivity * 100).toInt()}%"
     }
 
     // ---------- câmera + MediaPipe ----------
@@ -216,9 +265,9 @@ class MainActivity : AppCompatActivity() {
                     .setRunningMode(RunningMode.VIDEO)
                     .setNumFaces(1)
                     .setOutputFaceBlendshapes(true)
-                    .setMinFaceDetectionConfidence(0.5f)
-                    .setMinFacePresenceConfidence(0.5f)
-                    .setMinTrackingConfidence(0.5f)
+                    .setMinFaceDetectionConfidence(0.4f)
+                    .setMinFacePresenceConfidence(0.4f)
+                    .setMinTrackingConfidence(0.4f)
                     .build()
                 landmarker = FaceLandmarker.createFromOptions(this, opts)
                 main.post { startCamera(); startCalibration() }
@@ -235,7 +284,7 @@ class MainActivity : AppCompatActivity() {
             val provider = future.get()
             val prev = Preview.Builder().build().also { it.setSurfaceProvider(preview.surfaceProvider) }
             val analysis = ImageAnalysis.Builder()
-                .setTargetResolution(Size(480, 640))
+                .setTargetResolution(Size(960, 720))
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
                 .build()
@@ -251,15 +300,30 @@ class MainActivity : AppCompatActivity() {
                     if (ts <= lastTs) ts = lastTs + 1
                     lastTs = ts
                     val res = landmarker?.detectForVideo(BitmapImageBuilder(up).build(), ts)
+                    val lms = res?.faceLandmarks()
                     val bs = res?.faceBlendshapes()
-                    if (bs != null && bs.isPresent && bs.get().isNotEmpty()) {
-                        val m = HashMap<String, Float>()
-                        for (cat in bs.get()[0]) m[cat.categoryName()] = cat.score()
-                        val toLeft = (m["eyeLookOutLeft"] ?: 0f) + (m["eyeLookInRight"] ?: 0f)
-                        val toRight = (m["eyeLookInLeft"] ?: 0f) + (m["eyeLookOutRight"] ?: 0f)
-                        val h = toLeft - toRight
-                        val blink = ((m["eyeBlinkLeft"] ?: 0f) + (m["eyeBlinkRight"] ?: 0f)) / 2f
-                        main.post { onGaze(h, blink) }
+                    if (lms != null && lms.isNotEmpty() && lms[0].size >= 478) {
+                        val p = lms[0]
+                        // íris dentro do olho: 0 = num canto, 1 = no outro (nos dois olhos, mesma direção na imagem)
+                        fun ratio(a: Int, b: Int, iris: Int): Float {
+                            val x1 = min(p[a].x(), p[b].x())
+                            val x2 = max(p[a].x(), p[b].x())
+                            val w = x2 - x1
+                            return if (w < 1e-4f) 0.5f else (p[iris].x() - x1) / w
+                        }
+                        val irisSig = (ratio(33, 133, 468) + ratio(362, 263, 473)) / 2f - 0.5f
+                        var blendSig = 0f
+                        var blink = 0f
+                        if (bs != null && bs.isPresent && bs.get().isNotEmpty()) {
+                            val m = HashMap<String, Float>()
+                            for (cat in bs.get()[0]) m[cat.categoryName()] = cat.score()
+                            val toA = (m["eyeLookOutLeft"] ?: 0f) + (m["eyeLookInRight"] ?: 0f)
+                            val toB = (m["eyeLookInLeft"] ?: 0f) + (m["eyeLookOutRight"] ?: 0f)
+                            blendSig = (toA - toB) / 2f
+                            blink = ((m["eyeBlinkLeft"] ?: 0f) + (m["eyeBlinkRight"] ?: 0f)) / 2f
+                        }
+                        val s = floatArrayOf(irisSig, blendSig)
+                        main.post { onGaze(s, blink) }
                     } else {
                         main.post { onNoFace() }
                     }
@@ -281,11 +345,17 @@ class MainActivity : AppCompatActivity() {
     // ---------- calibração ----------
     private fun startCalibration() {
         phase = Phase.CAL_CENTER
-        phaseStart = SystemClock.uptimeMillis()
-        samples.clear()
-        smoothH = Float.NaN
+        resetPhase()
+        for (l in calSamples) l.clear()
+        for (i in 0 until nSig) smooth[i] = Float.NaN
         current = allTokens
         refreshCalibrationUi()
+    }
+
+    private fun resetPhase() {
+        phaseStart = SystemClock.uptimeMillis()
+        phaseSeen = 0L
+        lastFrame = 0L
     }
 
     private fun refreshCalibrationUi() {
@@ -294,22 +364,26 @@ class MainActivity : AppCompatActivity() {
         bar.active = false
         when (phase) {
             Phase.CAL_CENTER -> {
-                status.text = "Calibrando 1/3: olhe para o MEIO da tela, sem mexer a cabeça."
-                leftPanel.text = "●"; rightPanel.text = "●"
+                status.text = "Calibrando 1/3: olhe para o MEIO da tela. Não mexa a cabeça."
+                leftPanel.text = ""; rightPanel.text = ""
                 leftPanel.highlight = false; rightPanel.highlight = false
                 leftPanel.dim = true; rightPanel.dim = true
+                dirView.text = "● OLHE AQUI ●"
+                dirView.setTextColor(Color.parseColor("#F59E0B"))
             }
             Phase.CAL_LEFT -> {
-                status.text = "Calibrando 2/3: olhe bem para a ESQUERDA, só com os olhos."
+                status.text = "Calibrando 2/3: olhe para o canto ESQUERDO (só os olhos)."
                 leftPanel.text = "← OLHE AQUI"; rightPanel.text = ""
                 leftPanel.highlight = true; rightPanel.highlight = false
                 leftPanel.dim = false; rightPanel.dim = true
+                dirView.text = ""
             }
             Phase.CAL_RIGHT -> {
-                status.text = "Calibrando 3/3: olhe bem para a DIREITA, só com os olhos."
+                status.text = "Calibrando 3/3: olhe para o canto DIREITO (só os olhos)."
                 leftPanel.text = ""; rightPanel.text = "OLHE AQUI →"
                 leftPanel.highlight = false; rightPanel.highlight = true
                 leftPanel.dim = true; rightPanel.dim = false
+                dirView.text = ""
             }
             Phase.TYPING -> {}
         }
@@ -317,43 +391,47 @@ class MainActivity : AppCompatActivity() {
 
     private fun onNoFace() {
         val now = SystemClock.uptimeMillis()
+        lastFrame = 0L
         if (now - lastFace > 600) {
-            status.text = "Não estou vendo seu rosto. Deixe o celular parado, na altura dos olhos, com boa luz."
+            status.text = "Não estou vendo seu rosto. Celular deitado e parado, uns 40 cm do rosto, com luz de frente."
             bar.active = false
+            dirView.text = "rosto não encontrado"
+            dirView.setTextColor(Color.parseColor("#EF4444"))
             leftPanel.progress = 0f; rightPanel.progress = 0f
             dwellDir = 0
-            if (phase != Phase.TYPING) { phaseStart = now; samples.clear() }
         }
     }
 
-    private fun onGaze(rawH: Float, blink: Float) {
+    private fun onGaze(raw: FloatArray, blink: Float) {
         val now = SystemClock.uptimeMillis()
         val wasLost = now - lastFace > 600
         lastFace = now
-        smoothH = if (smoothH.isNaN()) rawH else smoothH + 0.35f * (rawH - smoothH)
-        val h = smoothH
+        for (i in 0 until nSig) {
+            smooth[i] = if (smooth[i].isNaN()) raw[i] else smooth[i] + 0.4f * (raw[i] - smooth[i])
+        }
 
         if (phase != Phase.TYPING) {
             if (wasLost) refreshCalibrationUi()
-            val elapsed = now - phaseStart
-            if (elapsed > 1000 && blink < 0.45f) samples.add(h)
-            val prog = (elapsed / 3000f).coerceIn(0f, 1f)
+            // só conta o tempo em que o rosto está sendo visto
+            if (lastFrame != 0L) phaseSeen += (now - lastFrame).coerceAtMost(200)
+            lastFrame = now
+            val idx = phase.ordinal
+            if (phaseSeen > 1200 && blink < 0.55f) calSamples[idx].add(smooth.copyOf())
+            val prog = (phaseSeen.toFloat() / phaseMs).coerceIn(0f, 1f)
             when (phase) {
                 Phase.CAL_LEFT -> leftPanel.progress = prog
                 Phase.CAL_RIGHT -> rightPanel.progress = prog
                 else -> { leftPanel.progress = prog; rightPanel.progress = prog }
             }
-            if (elapsed >= 3000) {
-                if (samples.size < 5) { phaseStart = now; samples.clear(); return }
-                val mean = samples.average().toFloat()
-                samples.clear()
+            if (phaseSeen >= phaseMs) {
+                if (calSamples[idx].size < 6) { calSamples[idx].clear(); resetPhase(); return }
                 when (phase) {
-                    Phase.CAL_CENTER -> { cCenter = mean; phase = Phase.CAL_LEFT }
-                    Phase.CAL_LEFT -> { cLeft = mean; phase = Phase.CAL_RIGHT }
-                    Phase.CAL_RIGHT -> { cRight = mean; finishCalibration() ; return }
+                    Phase.CAL_CENTER -> phase = Phase.CAL_LEFT
+                    Phase.CAL_LEFT -> phase = Phase.CAL_RIGHT
+                    Phase.CAL_RIGHT -> { finishCalibration(); return }
                     else -> {}
                 }
-                phaseStart = now
+                resetPhase()
                 beep()
                 refreshCalibrationUi()
             }
@@ -361,12 +439,13 @@ class MainActivity : AppCompatActivity() {
         }
 
         // ---- digitando ----
+        val h = smooth[sig]
         val pl = (h - cCenter) / (cLeft - cCenter)
         val pr = (h - cCenter) / (cRight - cCenter)
-        bar.value = if (pr > pl) pr.coerceAtMost(1.2f) else -pl.coerceAtMost(1.2f)
-        if (wasLost) status.text = "Pronto! Olhe para o lado do grupo que tem a sua letra."
+        bar.value = if (pr > pl) pr.coerceAtMost(1.3f) else -pl.coerceAtMost(1.3f)
+        if (wasLost) status.text = "Olhe para o lado do grupo que tem a sua letra."
 
-        val blinking = blink > 0.5f
+        val blinking = blink > 0.6f
         if (blinking) {
             if (blinkStart == 0L) blinkStart = now
             if (!blinkFired && now - blinkStart >= longBlinkMs) {
@@ -377,6 +456,8 @@ class MainActivity : AppCompatActivity() {
             dwellDir = 0
             armed = false
             centerSince = 0L
+            dirView.text = "olhos fechados"
+            dirView.setTextColor(Color.parseColor("#9CA3AF"))
             return
         } else {
             blinkStart = 0L
@@ -388,12 +469,14 @@ class MainActivity : AppCompatActivity() {
             pr > sensitivity -> 1
             else -> 0
         }
+        dirView.text = when (dir) { -1 -> "← ESQUERDA"; 1 -> "DIREITA →"; else -> "● centro" }
+        dirView.setTextColor(if (dir == 0) Color.parseColor("#9CA3AF") else Color.parseColor("#22C55E"))
         bar.active = dir != 0 && armed
 
         if (!armed) {
             if (dir == 0) {
                 if (centerSince == 0L) centerSince = now
-                if (now - centerSince > 250) armed = true
+                if (now - centerSince > 200) armed = true
             } else centerSince = 0L
             setProgress(0, 0f)
             return
@@ -418,23 +501,48 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun stats(list: List<FloatArray>, s: Int): Pair<Float, Float> {
+        val m = list.map { it[s] }.average().toFloat()
+        val v = list.map { (it[s] - m) * (it[s] - m) }.average().toFloat()
+        return Pair(m, sqrt(v))
+    }
+
     private fun finishCalibration() {
-        val okLeft = abs(cLeft - cCenter) > 0.12f
-        val okRight = abs(cRight - cCenter) > 0.12f
-        val opposite = (cLeft - cCenter) * (cRight - cCenter) < 0
-        if (!okLeft || !okRight || !opposite) {
-            status.text = "Não deu para diferenciar esquerda e direita. Vamos de novo: mexa bem os olhos para os lados."
-            beep()
-            main.postDelayed({ startCalibration() }, 2500)
+        var best = -1
+        var bestScore = 0f
+        val res = Array(nSig) { FloatArray(3) }
+        for (s in 0 until nSig) {
+            val (c, sc) = stats(calSamples[0], s)
+            val (l, sl) = stats(calSamples[1], s)
+            val (r, sr) = stats(calSamples[2], s)
+            res[s][0] = c; res[s][1] = l; res[s][2] = r
+            val opposite = (l - c) * (r - c) < 0
+            val noise = (sc + sl + sr) / 3f + 1e-4f
+            val score = min(abs(l - c), abs(r - c)) / noise
+            if (opposite && score > bestScore) { bestScore = score; best = s }
+        }
+        if (best < 0 || bestScore < 0.8f) {
+            status.text = "Não deu para diferenciar os lados. Chegue o celular um pouco mais perto, com luz de frente, e mexa bem os olhos até os cantos."
+            dirView.text = "vamos de novo"
+            dirView.setTextColor(Color.parseColor("#EF4444"))
+            tone?.startTone(ToneGenerator.TONE_PROP_NACK, 200)
             phase = Phase.CAL_CENTER
-            phaseStart = SystemClock.uptimeMillis() + 2500
+            phaseSeen = -100000L
+            main.postDelayed({ startCalibration() }, 3500)
             return
         }
+        sig = best
+        cCenter = res[best][0]; cLeft = res[best][1]; cRight = res[best][2]
         phase = Phase.TYPING
         armed = false
         centerSince = 0L
         beep()
-        status.text = "Pronto! Olhe para o lado do grupo que tem a sua letra."
+        val q = when {
+            bestScore >= 4f -> "ótima"
+            bestScore >= 2f -> "boa"
+            else -> "fraca (se errar muito, calibre de novo mais perto)"
+        }
+        status.text = "Calibrado! Leitura $q. Olhe para o lado do grupo que tem a sua letra."
         leftPanel.highlight = false; rightPanel.highlight = false
         leftPanel.dim = false; rightPanel.dim = false
         current = allTokens
